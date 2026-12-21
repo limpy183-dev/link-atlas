@@ -1,5 +1,6 @@
 // Offline shell: pages are network-first (always fresh when online), built assets cache-first
 // (their names contain a content hash). Supabase and other cross-origin requests are never cached.
+// ponytail: hashed assets from older deploys stay in the cache; prune by the shell's asset list if it ever grows large.
 const CACHE = 'la-v1';
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -14,8 +15,7 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put('./', copy));
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); }
         return res;
       }).catch(() => caches.match('./')),
     );
