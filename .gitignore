@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.test-fixtures/
+.claude/
+*.log
+.env*
+.DS_Store
+Thumbs.db

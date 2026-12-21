@@ -1,0 +1,24 @@
+{
+  "name": "link-atlas",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Link Atlas: a visual, synced workspace and archive for links, notes, images and files.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tests/unit.test.mjs",
+    "test:backend": "node tests/backend.test.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "dompurify": "^3.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  }
+}
