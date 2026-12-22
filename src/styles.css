@@ -334,7 +334,8 @@ button.chip:hover { background: var(--active); }
 .canvas-wrap.panning { cursor: grabbing; }
 .canvas-wrap.hand { cursor: grab; }
 .canvas-wrap.linking { cursor: crosshair; }
-.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+/* Let the browser repaint text at the current zoom instead of scaling a cached layer. */
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .edges path.hit { pointer-events: stroke; cursor: pointer; }
 .edges path.line { transition: stroke 0.15s; }
