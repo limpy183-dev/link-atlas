@@ -569,18 +569,22 @@ export function openWorkspace(ws) {
 }
 
 /** Go to an item wherever it lives and flash it. */
-export function jumpTo(id) {
+export function jumpTo(id, { fromSearch = false } = {}) {
   const r = live(id);
   if (!r) return;
   const ch = live(r.data.ch);
   if (!ch) return;
   const post = r.data.kind === 'post' ? null : r.data.post || null;
   const forum = ch.data.kind === 'forum';
-  const mode = ui.get().ch === ch.id && ui.get().view === 'channel' ? ui.get().mode : modeFor(ch.id);
+  let mode = ui.get().ch === ch.id && ui.get().view === 'channel' ? ui.get().mode : modeFor(ch.id);
+  if (fromSearch) {
+    if (forum) mode = post || r.data.kind === 'post' ? 'chat' : 'canvas';
+    else if (r.data.kind === 'msg') mode = 'chat';
+  }
   ui.set((s) => ({
     ws: r.data.ws, ch: ch.id, view: 'channel', editing: null, search: null, mode,
     post: forum && mode !== 'canvas' ? post || (r.data.kind === 'post' ? r.id : null) : null,
-    sel: [post || id], highlight: { id, t: Date.now() },
+    sel: [mode === 'canvas' && post ? post : id], highlight: { id, t: Date.now() },
     lastCh: { ...s.lastCh, [r.data.ws]: ch.id },
   }));
 }

@@ -78,7 +78,7 @@ export const MessageRow = memo(function MessageRow({ item, grouped, ctx, flash, 
   ]);
   if (d.system) {
     return (
-      <div className="msg first" data-id={item.id}>
+      <div className={`msg first ${flash ? 'flash' : ''} ${selected ? 'sel' : ''}`} data-id={item.id}>
         <div className="m-av" style={{ display: 'grid', placeItems: 'center', color: 'var(--success)' }}><Icon name="arrowRight" size={16} /></div>
         <div className="m-sys"><b style={{ color: 'var(--text)', fontWeight: 600 }}>{name}</b> {d.system} <span className="m-time">{fmtTime(d.ts)}</span></div>
       </div>
@@ -245,6 +245,7 @@ export default function Chat({ ch, post = null, header = null }) {
   const sel = S.useStore(S.ui, (s) => s.sel);
   const highlight = S.useStore(S.ui, (s) => s.highlight);
   const [count, setCount] = useState(PAGE);
+  const [until, setUntil] = useState(null);
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
@@ -253,63 +254,96 @@ export default function Chat({ ch, post = null, header = null }) {
   const inner = useRef(null);
   const atBottom = useRef(true);
   const older = useRef(null);
-  const handled = useRef(null);
+  const anchor = useRef(null);
   const where = useMemo(() => ({ ws, ch, ...(post ? { post } : {}) }), [ws, ch, post]);
 
   const list = useMemo(() => (post ? S.repliesOf(post) : S.itemsOf(ch))
     .filter((r) => r.data.kind !== 'edge' && (post || r.data.kind !== 'post' || chRec?.data.kind !== 'forum'))
     .sort(S.byTs), [ch, post, version]);
 
-  useLayoutEffect(() => {
-    atBottom.current = true;
-    setCount(PAGE);
-    setReplyTo(null);
-    setEditing(null);
-  }, [ch, post]);
+  // Chat is keyed by channel or forum post. For distant jumps, mount one page
+  // around the match and allow paging in either direction.
+  const end = Math.min(until ?? list.length, list.length);
+  const start = Math.max(0, end - count);
+  const shown = list.slice(start, end);
 
-  const start = Math.max(0, list.length - count);
-  const shown = list.slice(start);
+  function centerMatch(el, row) {
+    const box = row.getBoundingClientRect();
+    el.scrollTop += box.top - el.getBoundingClientRect().top - Math.max(0, (el.clientHeight - box.height) / 2);
+    anchor.current = { row, top: el.scrollTop };
+  }
+
+  useLayoutEffect(() => {
+    if (!highlight) return;
+    const i = list.findIndex((r) => r.id === highlight.id);
+    if (i < 0) return;
+    atBottom.current = false;
+    older.current = anchor.current = null;
+    if ((start > 0 && i < start + PAGE / 4) || (end < list.length && i >= end - PAGE / 4)) {
+      const next = Math.max(PAGE, i + PAGE / 2);
+      setUntil(next < list.length ? next : null);
+      setCount(PAGE);
+      return;
+    }
+    const el = scroller.current;
+    const row = el.querySelector(`[data-id="${CSS.escape(highlight.id)}"]`);
+    if (!row) return;
+    centerMatch(el, row);
+    setAway(end < list.length || el.scrollHeight - el.scrollTop - el.clientHeight > 900);
+    setFlash(highlight);
+    S.ui.set({ highlight: null });
+  }, [highlight, start, end, list]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => {
+      const el = scroller.current;
+      if (anchor.current && el && until == null && el.scrollHeight - el.clientHeight - el.scrollTop <= 1) {
+        anchor.current = null;
+        atBottom.current = true;
+      }
+      setFlash(null);
+    }, 2600);
+    return () => clearTimeout(timer);
+  }, [flash, until]);
 
   // Keep the view pinned to the newest message, and keep position when older messages load above.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     if (older.current != null) {
-      el.scrollTop += el.scrollHeight - older.current;
+      el.scrollTop = el.scrollHeight - older.current;
       older.current = null;
+      if (anchor.current) centerMatch(el, anchor.current.row);
     } else if (atBottom.current) el.scrollTop = el.scrollHeight;
   });
   useEffect(() => {
-    const ro = new ResizeObserver(() => { if (atBottom.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; });
+    const ro = new ResizeObserver(() => {
+      const el = scroller.current;
+      if (!el) return;
+      if (anchor.current && el.contains(anchor.current.row)) centerMatch(el, anchor.current.row);
+      else if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
     if (inner.current) ro.observe(inner.current);
+    if (scroller.current) ro.observe(scroller.current);
     return () => ro.disconnect();
   }, []);
 
   const onScroll = () => {
     const el = scroller.current;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-    setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 900);
+    if (anchor.current && Math.abs(el.scrollTop - anchor.current.top) > 1) anchor.current = null;
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    atBottom.current = !anchor.current && end === list.length && gap < 120;
+    setAway(end < list.length || gap > 900);
     if (el.scrollTop < 400 && start > 0 && older.current == null) {
-      older.current = el.scrollHeight;
+      older.current = el.scrollHeight - el.scrollTop;
       setCount((c) => c + PAGE);
+    } else if (gap < 400 && end < list.length) {
+      const next = Math.min(list.length, end + PAGE);
+      setUntil(next === list.length ? null : next);
+      setCount(next - start);
     }
   };
-
-  useEffect(() => {
-    if (!highlight || handled.current === highlight.t) return;
-    const i = list.findIndex((r) => r.id === highlight.id);
-    if (i < 0) return;
-    if (i < start) { setCount(list.length - i + 20); return; }
-    handled.current = highlight.t;
-    requestAnimationFrame(() => {
-      const el = scroller.current?.querySelector(`[data-id="${CSS.escape(highlight.id)}"]`);
-      if (!el) return;
-      atBottom.current = false;
-      el.scrollIntoView({ block: 'center', behavior: S.ui.get().motion ? 'smooth' : 'auto' });
-      setFlash(highlight.id);
-      setTimeout(() => setFlash(null), 2600);
-    });
-  }, [highlight, start, list]);
 
   const editLast = () => {
     for (let i = list.length - 1; i >= 0; i--) {
@@ -317,9 +351,12 @@ export default function Chat({ ch, post = null, header = null }) {
     }
   };
   const jumpToPresent = () => {
+    anchor.current = older.current = null;
     atBottom.current = true;
+    setUntil(null);
     setCount(PAGE);
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+    setAway(false);
+    scroller.current.scrollTop = scroller.current.scrollHeight;
   };
 
   if (!chRec) return null;
@@ -334,7 +371,7 @@ export default function Chat({ ch, post = null, header = null }) {
     const grouped = !newDay && prev && !prev.data.system && !r.data.system && !r.data.replyTo && prev.data.kind !== 'post' && r.data.kind !== 'post' &&
       authorKey(prev) === authorKey(r) && (r.data.ts || 0) - (prev.data.ts || 0) < 7 * 60000;
     rows.push(
-      <MessageRow key={r.id} item={r} grouped={grouped} ctx={ctx} me={me} flash={flash === r.id} selected={selSet.has(r.id)}
+      <MessageRow key={r.id} item={r} grouped={grouped} ctx={ctx} me={me} flash={flash?.id === r.id} selected={selSet.has(r.id)}
         editing={editing === r.id} onReply={setReplyTo} onEdit={setEditing} isNew={now - (r.data.ts || 0) < 4000} />,
     );
     prev = r;
@@ -363,7 +400,7 @@ export default function Chat({ ch, post = null, header = null }) {
       <Composer ctx={where} replyTo={replyTo} setReplyTo={setReplyTo} onEditLast={editLast}
         placeholder={post ? `Reply to “${S.get(post)?.data.title || 'post'}”` : `Message ${d.thread ? '' : '#'}${d.name}`}
         onSent={() => {
-          atBottom.current = true;
+          jumpToPresent();
           if (post) S.put(post, 'item', { ...S.get(post).data, lastTs: Date.now() }, false, { noUndo: true });
         }} />
     </div>

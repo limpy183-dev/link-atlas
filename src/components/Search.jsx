@@ -60,7 +60,7 @@ function Palette({ initial }) {
     if (x.type === 'place') {
       if (x.r.type === 'workspace') S.openWorkspace(x.r.id);
       else S.openChannel(x.r.id);
-    } else S.jumpTo(x.r.id);
+    } else S.jumpTo(x.r.id, { fromSearch: true });
   };
   const addFilter = (f) => {
     const next = (q && !q.endsWith(' ') ? q + ' ' : q) + f;

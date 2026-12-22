@@ -244,6 +244,25 @@ await test('finds notes, links, messages and posts, ranked, with filters', () =>
   assert.equal(hit('palette').includes(note), false);
 });
 
+await test('search opens the exact message or forum reply even from canvas view', () => {
+  fresh();
+  const ws = S.create('workspace', { name: 'W' });
+  const ch = S.create('channel', { ws, kind: 'text', view: 'canvas' });
+  const forum = S.create('channel', { ws, kind: 'forum', view: 'canvas' });
+  const msg = S.create('item', { ws, ch, kind: 'msg', text: 'older message' });
+  const post = S.create('item', { ws, ch: forum, kind: 'post', title: 'Topic' });
+  const reply = S.create('item', { ws, ch: forum, post, kind: 'msg', text: 'older reply' });
+  for (const [id, channel, thread] of [[msg, ch, null], [reply, forum, post]]) {
+    S.jumpTo(id, { fromSearch: true });
+    const s = S.ui.get();
+    assert.deepEqual([s.mode, s.ch, s.post, s.sel, s.highlight.id], ['chat', channel, thread, [id], id]);
+  }
+  S.ui.set({ mode: 'canvas' });
+  S.jumpTo(reply);
+  assert.equal(S.ui.get().mode, 'canvas');
+  assert.deepEqual(S.ui.get().sel, [post]);
+});
+
 // ---------------------------------------------------------------- archive
 console.log('\nArchive export and import');
 await test('exports a workspace with its files and restores it on a clean device', async () => {
