@@ -765,6 +765,11 @@ export default function Canvas({ ch }) {
     else if (!mod && e.key === '-') { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, cam.current.z / 1.2); }
     else if (!mod && e.key === '0') { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1); }
     else if (!mod && e.key === '1') animateTo(fitCam());
+    else if (!mod && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      const show = !(st.showCanvasToolbar || st.showCanvasHint || st.showMinimap);
+      S.ui.set({ showCanvasToolbar: show, showCanvasHint: show, showMinimap: show });
+    }
     else if (!mod && e.key.toLowerCase() === 'n') { e.preventDefault(); addNote(pointerOrCenter()); }
     else if (!mod && e.key.toLowerCase() === 't') { e.preventDefault(); addText(pointerOrCenter()); }
   };
