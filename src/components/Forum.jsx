@@ -1,5 +1,7 @@
 // Forum channels: posts with a title, body, tags, an optional thumbnail (right of the post) and cover image.
 import { useEffect, useMemo, useState } from 'react';
+import { confirmNewLinks, retainedInfo } from '../lib/library.js';
+import { offerArchive } from '../lib/linkActions.js';
 import * as S from '../lib/store.js';
 import * as A from '../lib/actions.js';
 import { findUrls, fmtTime, stripHtml, timeAgo } from '../lib/util.js';
@@ -201,7 +203,7 @@ function PostHeader({ r }) {
           <button className="icon-btn" title="More" onClick={(e) => postMenu(e, r)}><Icon name="more" size={16} /></button>
         </div>
       </div>
-      <div className="post-body-wrap">
+      <div className="post-body-wrap" data-id={r.id}>
         <div className="msg first" style={{ gridTemplateColumns: '1fr', padding: '6px 24px', display: 'block' }}>
           {showThumb && <FileImg src={d.thumb} className="post-thumb-inline" alt="" onClick={() => openLightbox([d.thumb.id ? d.thumb : { url: d.thumb.url, name: d.title }])} />}
           <div className="m-content"><ItemContent item={r} ctx={ctx} /></div>
@@ -267,7 +269,7 @@ export function PostEditor({ ch, id, onClose }) {
   const forumTags = (forum?.data.tags || []).map((t) => t.name);
 
   const save = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || !confirmNewLinks(findUrls(text), findUrls(d.text), id)) return;
     setBusy(true);
     const store = async (v) => (v?.file ? S.addFile(v.file, v.file.name) : v);
     const finalFiles = [];
@@ -279,13 +281,14 @@ export function PostEditor({ ch, id, onClose }) {
     const urlsChanged = findUrls(text).join() !== findUrls(d.text).join();
     let pid = id;
     if (existing) {
-      S.update(id, { ...data, edited: Date.now(), ...(urlsChanged ? { embeds: undefined } : {}) });
+      S.update(id, { ...data, edited: Date.now(), ...(urlsChanged ? { embeds: undefined, linkInfo: retainedInfo(d, findUrls(text)) } : {}) });
     } else {
       pid = S.create('item', { ws: forum.data.ws, ch, kind: 'post', ts: Date.now(), lastTs: Date.now(), ...data });
     }
     if (urlsChanged || !existing) A.fillEmbeds(pid);
     setBusy(false);
     onClose();
+    if (urlsChanged) offerArchive(pid, findUrls(text).filter(url => !findUrls(d.text).includes(url)));
     if (!existing) S.smooth(() => S.ui.set({ post: pid, sel: [] }));
   };
 

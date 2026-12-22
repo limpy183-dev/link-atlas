@@ -2,6 +2,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as S from '../lib/store.js';
 import * as A from '../lib/actions.js';
+import { offerArchive } from '../lib/linkActions.js';
+import { confirmNewLinks, retainedInfo } from '../lib/library.js';
 import { sync } from '../lib/sync.js';
 import { findUrls, fmtClock, fmtDate, fmtTime, isUrl, stripHtml } from '../lib/util.js';
 import { mdPlain } from '../lib/markdown.js';
@@ -37,7 +39,8 @@ function InlineEdit({ item, onDone }) {
   const save = () => {
     if (text.trim() && text !== item.data.text) {
       const urlsChanged = findUrls(text).join() !== findUrls(item.data.text).join();
-      S.update(item.id, { text, edited: Date.now(), ...(urlsChanged ? { embeds: undefined } : {}) });
+      if (urlsChanged && !confirmNewLinks(findUrls(text), findUrls(item.data.text), item.id)) return;
+      S.update(item.id, { text, edited: Date.now(), ...(urlsChanged ? { embeds: undefined, linkInfo: retainedInfo(item.data, findUrls(text)) } : {}) });
       if (urlsChanged) A.fillEmbeds(item.id);
     }
     onDone();
@@ -155,6 +158,7 @@ export function Composer({ ctx, placeholder, replyTo, setReplyTo, onSent, onEdit
   const send = async () => {
     const t = text.trim();
     if ((!t && !files.length) || busy) return;
+    if (!confirmNewLinks(findUrls(t))) return;
     const pending = files;
     setBusy(true);
     setText('');
@@ -170,7 +174,8 @@ export function Composer({ ctx, placeholder, replyTo, setReplyTo, onSent, onEdit
         const imgs = refs.every((r) => r.type.startsWith('image/'));
         id = S.create('item', { ...where, kind: imgs ? 'image' : 'file', files: refs, ts: Date.now(), tags: [], ...(imgs && refs.length > 1 ? { layout: 'grid' } : {}), ...(replyTo ? { replyTo } : {}) });
       } else if (isUrl(t) && !refs.length && !replyTo) {
-        id = A.createLink(ctx, t);
+        id = A.createLink(ctx, t, { reviewed: true });
+        if (id) offerArchive(id);
       } else {
         id = A.createMessage(ctx, { text: t, files: refs, replyTo });
       }

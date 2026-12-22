@@ -4,6 +4,7 @@
 //  - Link Atlas archives (ZIP with every record and file) for backups and moving between devices
 import { readZip, readEntry, writeZip } from './zip.js';
 import * as S from './store.js';
+import { confirmNewLinks, duplicateKey } from './library.js';
 import { idb } from './db.js';
 import { embedUrl, guessMime, hashStr, optimizeImage, renameExt, snowflakeTs, uid } from './util.js';
 
@@ -477,15 +478,38 @@ export async function importBookmarks(file) {
   };
   walk(root, null);
   if (!links) throw new Error('No bookmarks were found in that file.');
+  const urls = recs.filter(r => r.type === 'item').map(r => r.data.url);
+  if (!confirmNewLinks(urls)) return null;
+  const repeats = urls.length - new Set(urls.map(duplicateKey)).size;
+  if (repeats && !window.confirm(`This file contains ${repeats} repeated bookmarks. Import all folders and copies?`)) return null;
   await S.putMany(recs);
   return { ws, links, folders: recs.filter((r) => r.type === 'channel').length };
 }
 
 // ---------------------------------------------------------------- Link Atlas archives
 
-export async function exportArchive(wsIds, onProgress = () => {}) {
+// A selection archive needs its channel hierarchy and any enclosing thread to restore cleanly.
+export function selectionIds(ids) {
+  const keep = new Set(ids);
+  for (const id of ids) {
+    const r = S.live(id);
+    if (r?.data.kind === 'post') for (const reply of S.repliesOf(id)) keep.add(reply.id);
+  }
+  for (const id of keep) {
+    const r = S.live(id);
+    if (!r) continue;
+    for (const parent of [r.data.ws, r.data.ch, r.data.parent, r.data.post]) if (parent) keep.add(parent);
+  }
+  for (const edge of S.allRecords()) {
+    if (!edge.deleted && edge.data.kind === 'edge' && keep.has(edge.data.from) && keep.has(edge.data.to)) keep.add(edge.id);
+  }
+  return keep;
+}
+
+export async function exportArchive(wsIds, onProgress = () => {}, selected = null) {
+  const selection = selected && selectionIds(selected);
   const keep = (r) => !wsIds || (r.type === 'workspace' ? wsIds.includes(r.id) : wsIds.includes(r.data.ws));
-  const records = [...S.allRecords()].filter((r) => !r.deleted && keep(r)).map((r) => ({ id: r.id, type: r.type, data: r.data, updated_at: r.updated_at }));
+  const records = [...S.allRecords()].filter((r) => !r.deleted && keep(r) && (!selection || selection.has(r.id))).map((r) => ({ id: r.id, type: r.type, data: r.data, updated_at: r.updated_at }));
   const fileIds = [...new Set(records.flatMap((r) => S.fileIdsOf(r)))];
   const entries = [{ name: 'link-atlas.json', data: JSON.stringify({ format: 'link-atlas', version: 1, exported: Date.now(), records }) }];
   let missing = 0;
@@ -513,7 +537,10 @@ export async function importArchive(file, onProgress = () => {}) {
   }
   if (json?.format !== 'link-atlas' || !Array.isArray(json.records)) throw new Error('This file is not a Link Atlas export.');
   const meta = new Map();
-  for (const r of json.records) for (const f of r.data?.files || []) if (f?.id) meta.set(f.id, f);
+  for (const r of json.records) {
+    for (const f of r.data?.files || []) if (f?.id) meta.set(f.id, f);
+    for (const info of Object.values(r.data?.linkInfo || {})) if (info.archive?.id) meta.set(info.archive.id, info.archive);
+  }
   let files = 0;
   if (entries) {
     const list = [...entries.values()].filter((e) => e.name.startsWith('files/'));

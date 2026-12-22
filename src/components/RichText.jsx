@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as S from '../lib/store.js';
 import { cleanHtml } from '../lib/actions.js';
+import { confirmNewLinks, retainedInfo, sources } from '../lib/library.js';
 import { stripHtml } from '../lib/util.js';
 import { Icon } from './ui.jsx';
 
@@ -102,7 +103,7 @@ export function FormatBar({ editor, zoom = 1, onChange, docked = false }) {
           e.preventDefault();
           restore();
           const url = /^(https?:|mailto:)/i.test(link) ? link : 'https://' + link;
-          if (link.trim()) exec('createLink', url);
+          if (link.trim() && confirmNewLinks([url])) exec('createLink', url);
           setLink(null);
           onChange?.();
         }}>
@@ -176,7 +177,10 @@ export function NoteEditor({ rec, zoom, className = '', style, onDone, editorRef
     const cur = latest.current && S.live(latest.current.id);
     if (!el || !cur) return;
     const html = cleanHtml(el.innerHTML);
-    if (html !== (cur.data.html || '')) S.update(cur.id, { html });
+    if (html !== (cur.data.html || '')) {
+      const urls = sources({ kind: 'note', html }).map(l => l.url);
+      S.update(cur.id, { html, ...(cur.data.linkInfo ? { linkInfo: retainedInfo(cur.data, urls) } : {}) });
+    }
   };
   const queueSave = () => {
     clearTimeout(saveT.current);
@@ -247,6 +251,8 @@ export function NoteEditor({ rec, zoom, className = '', style, onDone, editorRef
     if (!html && !text) return;
     e.preventDefault();
     e.stopPropagation();
+    const urls = sources({ kind: 'note', html: html ? cleanHtml(html) : text }).map(l => l.url);
+    if (!confirmNewLinks(urls)) return;
     if (html) exec('insertHTML', cleanHtml(html).replace(/\s(class|style)="[^"]*"/g, (m, a) => (a === 'style' && /color|font-weight|font-style|text-decoration/.test(m) ? m : '')));
     else exec('insertText', text);
     queueSave();

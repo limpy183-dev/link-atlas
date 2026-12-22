@@ -16,6 +16,17 @@ A visual workspace and archive for links, notes, images and files. Every channel
 - **Other imports and exports**: browser bookmarks (HTML), full ZIP export/restore of a workspace or everything, a "Save to Link Atlas" bookmarklet, and the PWA share target on phones.
 - Light (default) and dark themes, accent colours, smooth View Transition animations, installable as an app, works offline.
 
+## Working with links
+
+- **Library → Add link** lets you choose a channel, request tag and category suggestions, and opt into archiving. Duplicate warnings list existing locations across workspaces. The comparison ignores common tracking parameters, ordinary page fragments and trailing slashes. You can keep a second save. Restoring a backup preserves its original records.
+- **Archive…** asks before requesting a readable text snapshot. The offline reader works after a reload of the installed or production app. The reader accepts public HTML or plain text up to 900 KB on standard web ports. It omits scripts, images and interactive elements. Login-only and JavaScript-rendered pages may have little or no readable text. On another device, open the copy once online to download it.
+- **Reading status** starts at Unread. Choose Reading, Finished or Archived on the card. The Archived status is a label. Use **Offline copies** in the reading filter to find downloaded pages.
+- **Check links** scans matching URLs, up to four at once. You can stop a scan, check selected items, or check one link in its **…** menu. HTTP 404 and 410 count as dead. Access restrictions, connection failures and server errors count as unavailable. The details show redirect destinations and the last check.
+- **Smart collection** saves a search, workspace scope, reading filter and health filter in the current workspace. Try `tag:design in:resources -video` or `is:pinned after:2026-01-01`. Use **Edit collection** to change or remove it. Membership updates when the underlying items change.
+- **Select** works in Links, Media, Files and Pinned. Repeated saves appear separately. Tag, move, export and trash act on the complete source item, including other URLs and attachments in that message. Moving, exporting or deleting a post includes its replies. The restore-compatible ZIP includes parent records and available files.
+- **Link details** offers suggestions from the page title, description, frequent content words and existing tags. Choose which to apply. The page service returns keywords with previews and only returns full article text for an archive request.
+- **Statistics** counts distinct saved links by domain, shows additions by first save over six months, and ranks links opened from the app. Visits start when this version is installed. The app never reads browser history.
+
 ## How data is kept
 
 - Everything is saved in the browser first (IndexedDB), so the app is instant and works offline.
@@ -35,16 +46,32 @@ Supabase pauses free projects after a week of inactivity; `.github/workflows/kee
 
 ## Development
 
+Use Node 24. Vite serves the same page reader locally at `/api/unfurl` for development and local previews. No Supabase account is needed for local checks or archives.
+
+
 ```bash
 npm install
 npm run dev          # http://localhost:5173
 npm test             # logic tests (store, search, markdown, zip, archive, Discord import)
+npx playwright install chromium
+npm run test:library # desktop, phone and production offline browser tests
 npm run test:backend # live backend checks: sync, privacy between accounts, files, realtime, functions
 npm run build        # production build in dist/
 ```
 
 - `npm test` imports a real-format backup of the backup app's built-in fake server when the `Discord_Server_Backuper` folder sits next to this project (needs Python), or any backup folder: `npm test -- "path/to/My Server (123)"`.
 - `npm run test:backend` creates two throwaway `la-test-…@example.com` accounts. It needs sign-ups to be possible (no account yet, or the owner allowed new accounts) and prints the account ids to delete afterwards (Supabase dashboard → Authentication → Users).
+
+## Deploying the page service
+
+The GitHub Pages workflow publishes only the frontend. Deploy the updated `unfurl` function before publishing the frontend. Its public endpoint supports guest users via the existing publishable API key. The new fields use the existing records and private file storage, with no schema migration.
+
+```bash
+deno check --config supabase/functions/unfurl/deno.json supabase/functions/unfurl/index.ts
+npx supabase@3 functions deploy unfurl --remote=ptqjjsuszmhginyasihd --no-verify-jwt --use-api
+```
+
+For a different reader endpoint, set `VITE_UNFURL_URL` at build time. The reader receives the target URL for previews, checks and consented archives. It follows up to five redirects, checks each destination and makes requests without browser cookies.
 
 ## Project layout
 

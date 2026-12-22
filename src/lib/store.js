@@ -216,18 +216,17 @@ function childrenOf(r) {
 
 /** Soft delete (goes to Trash) with everything inside it. */
 export function remove(ids) {
-  const tag = uid();
   const at = Date.now();
   transact(() => {
-    const walk = (id, root) => {
+    const walk = (id, root, tag) => {
       const r = recs.get(id);
       if (!r || r.deleted) return;
       const inside = childrenOf(r);
       const { delRoot, ...rest } = r.data;
       put(id, r.type, { ...rest, delTag: tag, delAt: at, ...(root ? { delRoot: 1 } : {}) }, true);
-      for (const k of inside) walk(k.id, false);
+      for (const k of inside) walk(k.id, false, tag);
     };
-    for (const id of [].concat(ids)) walk(id, true);
+    for (const id of [].concat(ids)) walk(id, true, uid());
   });
 }
 
@@ -268,7 +267,7 @@ export function purge(ids) {
     }
   }
   for (const gid of gone) for (const f of fileIdsOf(recs.get(gid))) files.add(f);
-  for (const x of recs.values()) if (!x.deleted) for (const f of fileIdsOf(x)) files.delete(f);
+  for (const x of recs.values()) if (!gone.has(x.id)) for (const f of fileIdsOf(x)) files.delete(f);
   for (const gid of gone) {
     const x = recs.get(gid);
     put(gid, x.type, { purged: 1 }, true, { noUndo: true });
@@ -285,6 +284,7 @@ export function fileIdsOf(r) {
     for (const f of [e.thumb, e.image, e.video, e.authorIcon, e.footerIcon]) if (f?.id) out.push(f.id);
   }
   for (const k of ['thumb', 'cover', 'iconFile']) if (d[k]?.id) out.push(d[k].id);
+  for (const info of Object.values(d.linkInfo || {})) if (info.archive?.id) out.push(info.archive.id);
   if (d.author?.avatar?.id) out.push(d.author.avatar.id);
   return out;
 }

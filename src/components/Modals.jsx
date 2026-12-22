@@ -8,6 +8,9 @@ import {
 } from '../lib/sync.js';
 import { exportArchive, filesFromDrop, importArchive, importBookmarks, importDiscord, inspectDiscord, openSource } from '../lib/importers.js';
 import { ACCENTS, domain, download, fmtBytes, fmtNum, isUrl, modKey, timeAgo } from '../lib/util.js';
+import { ArchiveChoice, ArchiveChoices, DuplicateNotice, LinkDetails, Reader, TagSuggestions } from './LinkTools.jsx';
+import { archiveLink } from '../lib/linkActions.js';
+import { libraryLinks, linkKey } from '../lib/library.js';
 import { PostEditor } from './Forum.jsx';
 import { Avatar, EmojiGrid, Favicon, Icon, Modal, Seg, Swatches, TagInput, Toggle, WsIcon, confetti, pickFiles } from './ui.jsx';
 
@@ -283,6 +286,7 @@ function DataSection() {
             const [f] = await pickFiles({ accept: '.html,.htm', multiple: false });
             if (f) run('Importing bookmarks', async () => {
               const r = await importBookmarks(f);
+              if (!r) return;
               S.toast(`Imported ${fmtNum(r.links)} bookmarks into ${r.folders} channels`, { type: 'success' });
               S.closeModal();
               S.openWorkspace(r.ws);
@@ -824,25 +828,61 @@ function ChannelModal({ id, ws, parent: parent0 = null, kind: kind0 = 'text', on
 
 function AddLinkModal({ onSubmit, onClose }) {
   const [url, setUrl] = useState('');
+  const [ch, setCh] = useState(() => defaultCaptureChannel(true));
+  const [archive, setArchive] = useState(false);
+  const [tags, setTags] = useState([]);
+  const [category, setCategory] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
   const ok = isUrl(url.trim()) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(url.trim());
+  const address = ok ? (/^https?:\/\//i.test(url.trim()) ? url.trim() : 'https://' + url.trim()) : '';
+  const valid = !!linkKey(address);
+  const canSave = valid && !!(onSubmit || S.live(ch));
   const go = () => {
-    if (!ok) return;
-    onSubmit(/^https?:\/\//i.test(url.trim()) ? url.trim() : 'https://' + url.trim());
+    if (!canSave) return;
+    const opts = { reviewed: true, tags, category: category.trim() };
+    const id = onSubmit ? onSubmit(address, opts) : A.createLink({ ws: S.live(ch).data.ws, ch }, address, opts);
+    if (id && archive) archiveLink(libraryLinks([S.live(id)])[0]);
     onClose();
   };
   return (
-    <Modal title="Add a link" onClose={onClose} foot={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok} onClick={go}>Add</button></>}>
-      <input className="input" autoFocus placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
-      <p className="hint">Its title, description and image are fetched automatically. Tip: you can also just paste a link onto the canvas.</p>
+    <Modal title="Add a link" onClose={onClose} foot={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!canSave} onClick={go}>Add</button></>}>
+      <input className="input" autoFocus placeholder="https://…" value={url} onChange={e => {
+        setUrl(e.target.value);
+        setPreview(null);
+        setArchive(false);
+      }} onKeyDown={e => e.key === 'Enter' && go()} />
+      <DuplicateNotice url={address} />
+      <ArchiveChoice value={archive} onChange={setArchive} />
+      {!onSubmit && <div className="field"><label className="label">Save to</label>
+        <select className="input" aria-label="Save to" value={ch || ''} onChange={e => setCh(e.target.value)}>
+          {S.workspaces().map(w => <optgroup key={w.id} label={w.data.name}>
+            {S.channelsOf(w.id).filter(c => c.data.kind !== 'category').sort(S.byPos).map(c =>
+              <option key={c.id} value={c.id}># {c.data.name}{c.data.kind === 'forum' ? ' (canvas)' : ''}</option>)}
+          </optgroup>)}
+        </select>
+      </div>}
+      <div className="field"><label className="label">Tags</label>
+        <TagInput value={tags} onChange={setTags} suggestions={S.allTags()} />
+      </div>
+      {preview?.address === address ? <TagSuggestions link={{ ...preview.data, url: address }} tags={tags} setTags={setTags} category={category} setCategory={setCategory} />
+        : <button className="btn sm" disabled={!valid || loading} onClick={async () => {
+          setLoading(true);
+          const data = await unfurl(address);
+          setLoading(false);
+          if (!data) S.toast('Could not read the page. You can still save this link.');
+          setPreview({ address, data });
+        }}><Icon name="sparkles" size={14} /> {loading ? 'Analyzing page…' : 'Suggest tags and category'}</button>}
+      <p className="hint">Title, description and image are fetched automatically when you save.</p>
     </Modal>
   );
 }
 
-function PickChannelModal({ title = 'Choose a channel', onPick, onClose, forums = true }) {
+function PickChannelModal({ title = 'Choose a channel', onPick, onClose, forums = true, onlyForums = false }) {
   const [q, setQ] = useState('');
   const ql = q.toLowerCase();
   const groups = S.workspaces().map((w) => ({
-    w, list: S.channelsOf(w.id).filter((c) => c.data.kind !== 'category' && (forums || c.data.kind !== 'forum') && (!ql || c.data.name.toLowerCase().includes(ql) || w.data.name.toLowerCase().includes(ql))).sort(S.byPos),
+    w, list: S.channelsOf(w.id).filter((c) => c.data.kind !== 'category' && (!onlyForums || c.data.kind === 'forum') && (forums || c.data.kind !== 'forum') && (!ql || c.data.name.toLowerCase().includes(ql) || w.data.name.toLowerCase().includes(ql))).sort(S.byPos),
   })).filter((g) => g.list.length);
   return (
     <Modal title={title} onClose={onClose}>
@@ -859,7 +899,7 @@ function PickChannelModal({ title = 'Choose a channel', onPick, onClose, forums 
             ))}
           </div>
         ))}
-        {!groups.length && <p className="muted">No channels found.</p>}
+        {!groups.length && <p className="muted">{onlyForums ? 'Posts need a forum destination. No matching forums found.' : 'No channels found.'}</p>}
       </div>
     </Modal>
   );
@@ -876,11 +916,12 @@ function ConfirmModal({ title, text, confirm = 'OK', danger, onConfirm, onClose 
   );
 }
 
-function defaultCaptureChannel() {
+function defaultCaptureChannel(includeForums = false) {
   const all = S.workspaces().flatMap((w) => S.channelsOf(w.id)).filter((c) => c.data.kind === 'text');
   const ws = S.ui.get().ws;
-  return (all.find((c) => c.data.ws === ws && /saved|links|inbox/i.test(c.data.name)) || all.find((c) => c.id === S.ui.get().ch) ||
-    all.find((c) => /saved|links|inbox/i.test(c.data.name)) || all[0])?.id || null;
+  return (all.find((c) => c.data.ws === ws && /save[ds]|links|inbox/i.test(c.data.name)) || all.find((c) => c.id === S.ui.get().ch) ||
+    all.find(c => c.data.ws === ws) || (includeForums && S.channelsOf(ws).find(c => c.data.kind === 'forum')) ||
+    all.find((c) => /save[ds]|links|inbox/i.test(c.data.name)) || all[0])?.id || null;
 }
 
 function CaptureModal({ url, title: t0, text, onClose }) {
@@ -888,6 +929,9 @@ function CaptureModal({ url, title: t0, text, onClose }) {
   const [note, setNote] = useState(text || '');
   const [tags, setTags] = useState([]);
   const [ch, setCh] = useState(defaultCaptureChannel);
+  const [category, setCategory] = useState('');
+  const [archive, setArchive] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
@@ -897,19 +941,24 @@ function CaptureModal({ url, title: t0, text, onClose }) {
     }
     unfurl(url).then((p) => { setPreview(p); if (!t0 && p?.title) setTitle(p.title); });
   }, []);
-  const save = () => {
+  const save = async () => {
     const c = S.live(ch);
     if (!c) return;
-    const id = A.createLink({ ws: c.data.ws, ch }, url, { title: title.trim() });
-    S.update(id, { tags, ...(note.trim() ? { caption: note.trim() } : {}) });
+    const id = A.createLink({ ws: c.data.ws, ch }, url, { title: title.trim(), reviewed: true, tags, category: category.trim(), caption: note.trim() });
+    if (!id) return;
+    setSaving(true);
+    const copied = !archive || await archiveLink(libraryLinks([S.live(id)])[0]);
+    await S.flush();
+    setSaving(false);
     setSaved(true);
+    if (!copied) return;
     if (window.opener) setTimeout(() => window.close(), 900);
     else setTimeout(() => { onClose(); S.toast('Saved to ' + c.data.name, { type: 'success', action: { label: 'Show', onClick: () => S.jumpTo(id) } }); }, 500);
   };
   const channels = S.workspaces().map((w) => ({ w, list: S.channelsOf(w.id).filter((c) => c.data.kind === 'text').sort(S.byPos) })).filter((g) => g.list.length);
   return (
-    <Modal title={saved ? 'Saved!' : 'Save link'} onClose={onClose}
-      foot={!saved && <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save} disabled={!ch}><Icon name="bookmark" size={15} /> Save</button></>}>
+    <Modal title={saved ? 'Saved!' : 'Save link'} onClose={saving ? null : onClose}
+      foot={saving ? <span>Saving…</span> : !saved && <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save} disabled={!ch}><Icon name="bookmark" size={15} /> Save</button></>}>
       {saved ? (
         <div className="done-burst"><div className="big">✅</div><p className="muted">Saved to your atlas.</p></div>
       ) : (
@@ -921,9 +970,12 @@ function CaptureModal({ url, title: t0, text, onClose }) {
               <span className="muted small ellipsis" style={{ display: 'block' }}>{url}</span>
             </div>
           </div>
+          <DuplicateNotice url={url} />
+          <ArchiveChoice value={archive} onChange={setArchive} />
           <div className="field"><label className="label">Title</label><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
           <div className="field"><label className="label">Note</label><textarea className="textarea" rows={3} value={note} placeholder="Why is this worth keeping?" onChange={(e) => setNote(e.target.value)} /></div>
           <div className="field"><label className="label">Tags</label><TagInput value={tags} onChange={setTags} suggestions={S.allTags()} /></div>
+          <TagSuggestions link={{ ...preview, title, url }} tags={tags} setTags={setTags} category={category} setCategory={setCategory} />
           <div className="field">
             <label className="label">Save to</label>
             <select className="input" value={ch || ''} onChange={(e) => setCh(e.target.value)}>
@@ -957,6 +1009,9 @@ export default function ModalHost() {
     case 'pickChannel': return <PickChannelModal {...p} onClose={close} />;
     case 'confirm': return <ConfirmModal {...p} onClose={close} />;
     case 'post': return <PostEditor {...p} onClose={close} />;
+    case 'reader': return <Reader {...p} onClose={close} />;
+    case 'archiveChoices': return <ArchiveChoices {...p} onClose={close} />;
+    case 'linkDetails': return <LinkDetails {...p} onClose={close} />;
     case 'capture': return <CaptureModal {...p} onClose={close} />;
     case 'shortcuts': return <ShortcutsModal onClose={close} />;
     default: return null;

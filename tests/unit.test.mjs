@@ -30,7 +30,7 @@ Object.assign(idb, {
 });
 
 const U = await import('../src/lib/util.js');
-const { libraryLinks } = await import('../src/lib/library.js');
+const { libraryLinks, duplicates, linkKey, locationOf, updateLink, addTags, suggestions, linkStats, visit } = await import('../src/lib/library.js');
 const { md, mdPlain } = await import('../src/lib/markdown.js');
 const { readZip, readEntry, writeZip } = await import('../src/lib/zip.js');
 const S = await import('../src/lib/store.js');
@@ -283,6 +283,88 @@ await test('exports a workspace with its files and restores it on a clean device
   assert.equal(S.workspaces().length, 1);
   assert.equal((await (await S.getBlob(ref.id)).arrayBuffer()).byteLength, 4);
   assert.deepEqual(await I.importArchive(file), { records: 0, files: 0, skipped: 3 });
+});
+
+console.log('\nLibrary management');
+await test('duplicate warnings include active locations, ignore trackers and keep distinct query values', () => {
+  fresh();
+  const ws = S.create('workspace', { name: 'Research' });
+  const ch = S.create('channel', { ws, name: 'resources', kind: 'forum' });
+  const post = S.create('item', { ws, ch, kind: 'post', title: 'References' });
+  const url = 'https://example.org/topic?q=maps';
+  const older = S.create('item', { ws, ch, post, kind: 'msg', text: url, embeds: [{ url }], ts: 1, tags: ['Atlas'] });
+  const latest = S.create('item', { ws, ch, kind: 'link', url, ts: 2 });
+  const note = S.create('item', { ws, ch, kind: 'note', html: '<a href="' + url + '">map</a>' });
+  const hits = duplicates(['https://EXAMPLE.org/topic/?utm_medium=email&q=maps#top']);
+  assert.deepEqual(hits.map(h => h.r.id), [older, latest, note]);
+  assert.equal(locationOf(hits[0].r), 'Research › #resources › References');
+  assert.equal(duplicates([url + '2']).length, 0);
+  S.remove(note);
+  assert.equal(duplicates([url], latest).length, 1);
+  const links = libraryLinks(S.itemsOf(ch).concat(S.repliesOf(post)), { q: 'tag:atlas in:resources' });
+  assert.deepEqual(links.map(l => l.r.id), [older]);
+});
+
+await test('reading, health, visits and content suggestions stay independent for each URL in one message', () => {
+  fresh();
+  const a = 'https://one.example.org/', b = 'https://two.example.org/';
+  const id = S.create('item', { kind: 'msg', ts: Date.now(), text: a + ' ' + b });
+  const source = S.live(id);
+  updateLink(source, a, { reading: 'Finished', check: { state: 'dead', at: 1 }, category: 'Design' });
+  visit(id, b);
+  visit(id, b);
+  const read = opts => libraryLinks([S.live(id)], opts);
+  assert.deepEqual(read({ status: 'Unread' }).map(l => l.url), [b]);
+  assert.deepEqual(read({ health: 'issues', q: 'design' }).map(l => l.url), [a]);
+  assert.equal(read({ status: 'Archived' }).length, 0);
+  const stats = linkStats(read());
+  assert.equal(stats.months.at(-1).count, 2);
+  assert.equal(stats.domains.length, 2);
+  assert.deepEqual(stats.frequent.map(l => [l.url, l.visits]), [[b, 2]]);
+  const suggestion = suggestions({ url: a, keywords: ['typography', 'figma', 'design'] });
+  assert.equal(suggestion.category, 'Design');
+  assert.ok(suggestion.tags.includes('typography'));
+  assert.equal(S.live(id).data.tags, undefined);
+  S.update(id, { text: b });
+  assert.equal(updateLink(source, a, { reading: 'Reading' }), false);
+});
+
+await test('bulk tags undo together, filtered collections stay live, purging one selection preserves the rest', () => {
+  fresh();
+  const ids = ['a','b'].map(name => S.create('item', { kind: 'link', url: 'https://' + name + '.org/', tags: ['Docs'] }));
+  const saved = { q: 'tag:read -b.org', status: 'Unread' };
+  const results = () => libraryLinks(S.allRecords(), saved);
+  assert.equal(results().length, 0);
+  addTags(ids, ['docs', 'reading']);
+  assert.equal(results().length, 1);
+  S.undo();
+  for (const id of ids) assert.deepEqual(S.live(id).data.tags, ['Docs']);
+  S.redo();
+  for (const id of ids) assert.deepEqual(S.live(id).data.tags, ['Docs', 'reading']);
+  S.remove(ids);
+  S.purge(ids[0]);
+  S.restore(ids[1]);
+  assert.equal(S.live(ids[1]).data.url, 'https://b.org/');
+});
+
+await test('selection ZIP restores only selected sources, parents, smart filters and offline text', async () => {
+  fresh();
+  const ws = S.create('workspace', { name: 'Library', collections: [{ name: 'Later', q: 'tag:later' }] });
+  const ch = S.create('channel', { ws, name: 'feed', kind: 'text' });
+  const url = 'https://example.org';
+  const id = S.create('item', { ws, ch, kind: 'link', url });
+  const other = S.create('item', { ws, ch, kind: 'link', url: url + '/other' });
+  const archive = await S.addFile(new Blob(['Offline text'], { type: 'text/plain' }), 'page.txt');
+  updateLink(S.live(id), url, { archive });
+  const { zip } = await I.exportArchive(null, undefined, [id]);
+  fresh();
+  await I.importArchive(new File([zip], 'selected.zip'));
+  assert.equal(S.live(ws).data.collections[0].q, 'tag:later');
+  assert.equal(S.live(id).data.linkInfo[linkKey(url)].archive.id, archive.id);
+  assert.equal(await (await S.getBlob(archive.id)).text(), 'Offline text');
+  assert.equal(S.live(other), null);
+  S.remove(id);
+  assert.deepEqual(S.purge(id), [archive.id]);
 });
 
 // ---------------------------------------------------------------- discord

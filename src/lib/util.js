@@ -58,7 +58,7 @@ export function trimUrl(u) {
 
 export function findUrls(text) {
   const out = [];
-  for (const m of String(text || '').matchAll(/https?:\/\/[^\s<>"'`]+/g)) out.push(trimUrl(m[0]));
+  for (const m of String(text || '').matchAll(/https?:\/\/[^\s<>"'`]+/gi)) out.push(trimUrl(m[0]));
   return out.filter(isUrl);
 }
 

@@ -2,7 +2,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as S from '../lib/store.js';
 import * as A from '../lib/actions.js';
-import { clamp, modKey } from '../lib/util.js';
+import { confirmNewLinks, sources } from '../lib/library.js';
+import { clamp, modKey, findUrls } from '../lib/util.js';
 import { CardBody, CardTags, useMdCtx } from './Cards.jsx';
 import { FormatBar, NoteEditor } from './RichText.jsx';
 import { Icon, openLightbox, pickFiles, saveFile } from './ui.jsx';
@@ -483,9 +484,10 @@ export default function Canvas({ ch }) {
     return id;
   };
   const addText = (p) => addNote(p, { style: { transparent: true, size: 24, font: 'display' }, w: 340 });
-  const addLink = (p) => S.openModal('addLink', { onSubmit: (url) => {
-    const id = A.createLink(ctx, url, { pos: { x: p.x - 150, y: p.y - 60, w: 300 } });
-    S.ui.set({ sel: [id] });
+  const addLink = (p) => S.openModal('addLink', { onSubmit: (url, opts) => {
+    const id = A.createLink(ctx, url, { ...opts, pos: { x: p.x - 150, y: p.y - 60, w: 300 } });
+    if (id) S.ui.set({ sel: [id] });
+    return id;
   } });
   const addFiles = async (p) => {
     const files = await pickFiles();
@@ -510,6 +512,7 @@ export default function Canvas({ ch }) {
 
   const pasteRecords = (items, at) => {
     const ok = items.filter((x) => x && x.data && ['note', 'link', 'image', 'file', 'msg', 'post', 'edge'].includes(x.data.kind));
+    if (!confirmNewLinks(ok.flatMap(x => sources(x.data).map(l => l.url)))) return;
     const boxes = ok.filter((x) => x.data.kind !== 'edge' && x.data.pos);
     const x0 = boxes.length ? Math.min(...boxes.map((b) => b.data.pos.x)) : 0;
     const y0 = boxes.length ? Math.min(...boxes.map((b) => b.data.pos.y)) : 0;
@@ -517,7 +520,8 @@ export default function Canvas({ ch }) {
     const out = [];
     S.transact(() => {
       ok.filter((x) => x.data.kind !== 'edge').forEach((x, i) => {
-        const { post, ws: _w, ch: _c, ...rest } = x.data;
+        const { post, ws: _w, ch: _c, ...rest } = structuredClone(x.data);
+        for (const info of Object.values(rest.linkInfo || {})) { delete info.visits; delete info.lastVisit; }
         const pos = x.data.pos ? { ...x.data.pos, x: at.x + x.data.pos.x - x0, y: at.y + x.data.pos.y - y0 } : { x: at.x + i * 24, y: at.y + i * 24, w: 300 };
         const id = S.create('item', { ...rest, ws, ch, pos, ts: Date.now(), kind: x.data.kind === 'post' ? 'note' : x.data.kind, ...(x.data.kind === 'post' ? { html: `<h3>${x.data.title || ''}</h3>` } : {}) });
         map.set(x.id, id);
@@ -830,7 +834,7 @@ export default function Canvas({ ch }) {
     const d = r.data;
     if (d.kind === 'note' && !d.locked) S.ui.set({ sel: [id], editing: id });
     else if (d.kind === 'image') openLightbox((d.files || []).filter((f) => !f.missing));
-    else if (d.kind === 'link') window.open(d.url, '_blank', 'noopener');
+    else if (d.kind === 'link') A.openLink(id, d.url);
     else if (d.kind === 'file' && d.files?.[0]) saveFile(d.files[0]);
     else if (d.kind === 'post') S.smooth(() => S.ui.set({ mode: 'chat', post: id, sel: [] }));
     else if (d.kind === 'msg') { S.ui.set({ mode: 'chat' }); S.jumpTo(id); }
@@ -844,7 +848,7 @@ export default function Canvas({ ch }) {
     return [
       many && { label: `${ids.length} items`, heading: true },
       !many && d.kind === 'note' && { label: 'Edit text', icon: 'edit', kbd: 'Enter', onClick: () => S.ui.set({ sel: [id], editing: id }) },
-      !many && d.kind === 'link' && { label: 'Open link', icon: 'external', onClick: () => window.open(d.url, '_blank', 'noopener') },
+      !many && d.kind === 'link' && { label: 'Open link', icon: 'external', onClick: () => A.openLink(id, d.url) },
       !many && d.kind === 'link' && { label: 'Copy link', icon: 'copy', onClick: () => A.copyText(d.url) },
       !many && d.kind === 'link' && { label: 'Refresh preview', icon: 'refresh', onClick: () => { S.update(id, { title: '', desc: '', image: '' }); A.fillPreview(id); } },
       !many && d.kind === 'image' && { label: 'View full size', icon: 'eye', onClick: () => openLightbox(d.files.filter((f) => !f.missing)) },
@@ -922,8 +926,8 @@ export default function Canvas({ ch }) {
     const text = dt.getData('text/plain');
     if (url || /^https?:\/\/\S+$/.test(text.trim())) {
       const id = A.createLink(ctx, (url || text).trim(), { pos: { x: p.x - 150, y: p.y - 60, w: 300 } });
-      S.ui.set({ sel: [id] });
-    } else if (text.trim()) {
+      if (id) S.ui.set({ sel: [id] });
+    } else if (text.trim() && confirmNewLinks(findUrls(text))) {
       const id = A.createNote(ctx, { html: A.textToHtml(text), pos: { x: p.x - 140, y: p.y - 30, w: 280 } });
       S.ui.set({ sel: [id] });
     }

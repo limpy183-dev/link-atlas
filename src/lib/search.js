@@ -41,6 +41,7 @@ export function textOf(r) {
   let t = textCache.get(d);
   if (t != null) return t;
   const parts = [d.title, d.text, d.caption, d.url, d.desc, d.site, d.label, d.html ? stripHtml(d.html) : '', d.author?.name, ...(d.tags || [])];
+  for (const info of Object.values(d.linkInfo || {})) parts.push(info.category);
   for (const f of d.files || []) parts.push(f?.name);
   for (const e of d.embeds || []) {
     parts.push(e.title, e.desc, e.url, e.site, e.author);
@@ -61,7 +62,7 @@ function hasCheck(r, h) {
   const d = r.data;
   const files = d.files || [];
   switch (h) {
-    case 'link': return d.kind === 'link' || /https?:\/\//.test(d.text || '') || (d.embeds || []).some((e) => e.url);
+    case 'link': return d.kind === 'link' || /https?:\/\//i.test(d.text || d.html || '') || (d.embeds || []).some((e) => e.url);
     case 'image': return files.some(isImage) || d.kind === 'image' || (d.embeds || []).some((e) => e.image || e.thumb);
     case 'file': case 'attachment': return files.length > 0;
     case 'video': return files.some((f) => f?.type?.startsWith('video/')) || (d.embeds || []).some((e) => e.video || e.embed);
@@ -89,6 +90,22 @@ function channelNameOf(r) {
   return (ch?.data.name || '').toLowerCase();
 }
 
+export function matchesFilters(r, f) {
+  const d = r.data;
+  if (f.in.length) {
+    const name = channelNameOf(r);
+    const postTitle = d.post ? (get(d.post)?.data.title || '').toLowerCase() : '';
+    if (!f.in.some((v) => name === v || name.includes(v) || (postTitle && postTitle.includes(v)))) return false;
+  }
+  if (f.from.length && !f.from.some((v) => (d.author?.name || 'me').toLowerCase().includes(v))) return false;
+  if (f.tag.length && !f.tag.every((t) => (d.tags || []).some((x) => x.toLowerCase() === t || x.toLowerCase().startsWith(t)))) return false;
+  if (f.has.length && !f.has.every((h) => hasCheck(r, h))) return false;
+  if (f.is.length && !f.is.every((k) => isCheck(r, k))) return false;
+  if (f.before && !((d.ts || 0) < f.before)) return false;
+  if (f.after && !((d.ts || 0) > f.after)) return false;
+  return true;
+}
+
 /**
  * @returns {{results: {r:any, score:number}[], total:number, words:string[]}}
  */
@@ -101,17 +118,7 @@ export function search(query, { ws = null, limit = 80 } = {}) {
     if (r.deleted || r.type !== 'item') continue;
     const d = r.data;
     if (d.kind === 'edge' || (ws && d.ws !== ws)) continue;
-    if (f.in.length) {
-      const name = channelNameOf(r);
-      const postTitle = d.post ? (get(d.post)?.data.title || '').toLowerCase() : '';
-      if (!f.in.some((v) => name === v || name.includes(v) || (postTitle && postTitle.includes(v)))) continue;
-    }
-    if (f.from.length && !f.from.some((v) => (d.author?.name || 'me').toLowerCase().includes(v))) continue;
-    if (f.tag.length && !f.tag.every((t) => (d.tags || []).some((x) => x.toLowerCase() === t || x.toLowerCase().startsWith(t)))) continue;
-    if (f.has.length && !f.has.every((h) => hasCheck(r, h))) continue;
-    if (f.is.length && !f.is.every((k) => isCheck(r, k))) continue;
-    if (f.before && !((d.ts || 0) < f.before)) continue;
-    if (f.after && !((d.ts || 0) > f.after)) continue;
+    if (!matchesFilters(r, f)) continue;
     const text = textOf(r);
     if (f.not.some((n) => text.includes(n))) continue;
     let score = 0;

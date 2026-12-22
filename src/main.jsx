@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import './styles.css';
+import './library.css';
 import App from './App.jsx';
 import * as S from './lib/store.js';
 import { initSync } from './lib/sync.js';

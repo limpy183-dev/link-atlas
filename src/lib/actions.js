@@ -1,6 +1,8 @@
 // Creating and changing items, shared by the canvas, chat and forum views.
 import DOMPurify from 'dompurify';
 import * as S from './store.js';
+import { confirmNewLinks, linkKey, visit } from './library.js';
+import { offerArchive } from './linkActions.js';
 import { unfurl } from './sync.js';
 import { embedUrl, escapeHtml, findUrls, isUrl, uid, youtubeId } from './util.js';
 
@@ -33,12 +35,12 @@ export async function fillPreview(id) {
   const p = await unfurl(r.data.url);
   previewing.set({ [id]: false });
   const cur = S.get(id);
-  if (!cur || !p || p.error) return;
+  if (!cur || cur.data.url !== r.data.url || !p || p.error) return;
   S.put(id, cur.type, {
     ...cur.data,
     title: cur.data.title || p.title || '',
     desc: cur.data.desc || p.desc || '',
-    site: p.site || cur.data.site,
+    site: p.site || cur.data.site, keywords: p.keywords,
     image: cur.data.image || p.image || '',
     icon: p.icon || cur.data.icon,
     color: p.color || cur.data.color,
@@ -55,13 +57,13 @@ export async function fillEmbeds(id) {
   const ps = await Promise.all(urls.map(unfurl));
   previewing.set({ [id]: false });
   const embeds = ps.map((p, i) => p && !p.error && {
-    url: urls[i], title: p.title, desc: p.desc, site: p.site, color: p.color, icon: p.icon,
+    url: urls[i], keywords: p.keywords, title: p.title, desc: p.desc, site: p.site, color: p.color, icon: p.icon,
     thumb: p.image && p.kind !== 'image' ? { url: p.image } : undefined,
     image: p.kind === 'image' ? { url: p.image } : undefined,
     embed: p.embed || embedUrl(urls[i]) || undefined,
   }).filter(Boolean);
   const cur = S.get(id);
-  if (cur && embeds.length) S.put(id, cur.type, { ...cur.data, embeds }, cur.deleted, { noUndo: true });
+  if (cur && cur.data.text === r?.data.text && embeds.length) S.put(id, cur.type, { ...cur.data, embeds }, cur.deleted, { noUndo: true });
 }
 
 const where = (ctx) => ({ ws: ctx.ws, ch: ctx.ch, ...(ctx.post ? { post: ctx.post } : {}) });
@@ -70,12 +72,22 @@ export function createNote(ctx, { html = '', pos, color, style } = {}) {
   return S.create('item', { ...where(ctx), kind: 'note', html, ts: Date.now(), tags: [], ...(pos ? { pos } : {}), ...(color ? { color } : {}), ...(style ? { style } : {}) });
 }
 
-export function createLink(ctx, url, { pos, title } = {}) {
+export function openLink(id, url) {
+  if (!linkKey(url)) return;
+  visit(id, url);
+  window.open(url, '_blank', 'noopener');
+}
+
+export function createLink(ctx, url, { pos, title, reviewed = false, tags = [], category, caption } = {}) {
+  if (!linkKey(url)) { S.toast('Invalid link', { type: 'error' }); return null; }
+  if (!reviewed && !confirmNewLinks([url])) return null;
   const id = S.create('item', {
-    ...where(ctx), kind: 'link', url: url.trim(), title: title || '', ts: Date.now(), tags: [],
+    ...where(ctx), kind: 'link', url: url.trim(), title: title || '', ts: Date.now(), tags, caption,
+    ...(category ? { linkInfo: { [linkKey(url)]: { category } } } : {}),
     layout: youtubeId(url) ? 'embed' : 'card', ...(pos ? { pos } : {}),
   });
   fillPreview(id);
+  if (!reviewed) offerArchive(id);
   return id;
 }
 
@@ -84,7 +96,7 @@ export function createMessage(ctx, { text = '', files = [], replyTo } = {}) {
     ...where(ctx), kind: 'msg', text, ts: Date.now(), tags: [],
     ...(files.length ? { files } : {}), ...(replyTo ? { replyTo } : {}),
   });
-  if (findUrls(text).length) fillEmbeds(id);
+  if (findUrls(text).length) { fillEmbeds(id); offerArchive(id); }
   return id;
 }
 
@@ -118,7 +130,7 @@ export async function pasteInto(ctx, data, pos) {
   const text = data.getData('text/plain');
   if (!text?.trim()) return false;
   if (isUrl(text)) createLink(ctx, text.trim(), { pos });
-  else createNote(ctx, { html: textToHtml(text), pos });
+  else if (confirmNewLinks(findUrls(text))) createNote(ctx, { html: textToHtml(text), pos });
   return true;
 }
 
@@ -147,6 +159,7 @@ export function duplicate(ids, offset = 32) {
       const r = S.live(id);
       if (!r || r.type !== 'item' || r.data.kind === 'edge') continue;
       const data = structuredClone(r.data);
+      for (const info of Object.values(data.linkInfo || {})) { delete info.visits; delete info.lastVisit; }
       if (data.pos) data.pos = { ...data.pos, x: data.pos.x + offset, y: data.pos.y + offset };
       data.ts = Date.now();
       out.push(S.create('item', data));
@@ -157,14 +170,26 @@ export function duplicate(ids, offset = 32) {
 
 export function moveToChannel(ids, chId) {
   const ch = S.live(chId);
-  if (!ch) return;
+  if (!ch || ch.type !== 'channel' || ch.data.kind === 'category') return;
+  const moving = new Set(ids);
+  const touched = new Set();
   S.transact(() => {
     for (const id of ids) {
       const r = S.live(id);
       if (!r || r.type !== 'item') continue;
+      if ((r.data.post && moving.has(r.data.post)) || (!r.data.post && r.data.ch === chId)) continue;
+      touched.add(r.data.post ? 'post:' + r.data.post : 'ch:' + r.data.ch);
       const { post, pos, ...rest } = r.data;
       S.put(id, 'item', { ...rest, ws: ch.data.ws, ch: chId }, false);
       if (r.data.kind === 'post') for (const rep of S.repliesOf(id)) S.update(rep.id, { ws: ch.data.ws, ch: chId });
+    }
+    // Keep connections between moved cards, and drop connections that would span canvases.
+    for (const key of touched) for (const edge of S.listKids(key)) {
+      const d = edge.data;
+      if (d.kind !== 'edge' || (!moving.has(d.from) && !moving.has(d.to))) continue;
+      if (moving.has(d.from) && moving.has(d.to)) {
+        S.update(edge.id, { ws: ch.data.ws, ch: chId, post: undefined });
+      } else S.put(edge.id, 'item', d, true);
     }
   });
 }

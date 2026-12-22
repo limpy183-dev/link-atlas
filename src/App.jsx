@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import * as S from './lib/store.js';
 import * as A from './lib/actions.js';
 import { importArchive, filesFromDrop } from './lib/importers.js';
+import { visit } from './lib/library.js';
 import { readZip } from './lib/zip.js';
 import { ACCENTS, findUrls, fmtNum, isUrl, modKey } from './lib/util.js';
 import Sidebar from './components/Sidebar.jsx';
@@ -15,6 +16,12 @@ import ModalHost from './components/Modals.jsx';
 import { Icon, Lightbox, MenuLayer, Seg, Toasts, WsIcon } from './components/ui.jsx';
 
 const isTyping = (e) => e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+
+function trackVisit(e) {
+  if (e.button > 1) return;
+  const anchor = e.target.closest('a[target="_blank"]');
+  if (anchor) visit(anchor.closest('[data-id]')?.dataset.id, anchor.href);
+}
 
 function useAppearance() {
   const theme = S.useStore(S.ui, (s) => s.theme);
@@ -122,7 +129,7 @@ function MainHead() {
       <header className="main-head">
         {sidebarBtn}
         <div className="title"><span className="ico"><Icon name="book" /></span><h1>Library</h1></div>
-        <span className="topic">Links, media, files, pinned and trash</span>
+        <span className="topic">Saved links, collections and files</span>
         <span className="spacer" />
         <button className="icon-btn" title={`Search (${modKey}+K)`} onClick={() => S.ui.set({ search: { q: '' } })}><Icon name="search" /></button>
       </header>
@@ -374,7 +381,7 @@ export default function App() {
   };
 
   return (
-    <div className={`app ${sidebar ? '' : 'no-sidebar'}`} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div className={`app ${sidebar ? '' : 'no-sidebar'}`} onClickCapture={trackVisit} onAuxClickCapture={trackVisit} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <Rail />
       <Sidebar />
       {sidebar && <div className="sb-backdrop" onClick={() => S.ui.set({ sidebar: false })} />}

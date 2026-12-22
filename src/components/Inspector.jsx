@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'react';
 import * as S from '../lib/store.js';
 import * as A from '../lib/actions.js';
-import { COLORS, embedUrl, fmtBytes, fmtDate, fmtTime, youtubeId } from '../lib/util.js';
+import { LinkControls } from './LinkTools.jsx';
+import { confirmNewLinks, libraryLinks, linkKey, retainedInfo } from '../lib/library.js';
+import { COLORS, findUrls, embedUrl, fmtBytes, fmtDate, fmtTime, youtubeId } from '../lib/util.js';
 import { FONTS } from './RichText.jsx';
 import { kindIcon, kindLabel } from './Cards.jsx';
 import { FileIcon, Icon, Seg, Swatches, TagInput, Toggle, openLightbox, pickFiles, saveFile } from './ui.jsx';
@@ -23,7 +25,7 @@ const SIZES = [{ value: 13, label: 'S' }, { value: 15, label: 'M' }, { value: 19
 function Field({ label, value, onSave, multiline, placeholder, mono }) {
   const [v, setV] = useState(value || '');
   useEffect(() => setV(value || ''), [value]);
-  const commit = () => { if (v !== (value || '')) onSave(v); };
+  const commit = () => { if (v !== (value || '') && onSave(v) === false) setV(value || ''); };
   const P = {
     value: v, placeholder, onChange: (e) => setV(e.target.value), onBlur: commit,
     onKeyDown: (e) => { e.stopPropagation(); if (e.key === 'Enter' && !multiline) e.currentTarget.blur(); if (e.key === 'Escape') { setV(value || ''); e.currentTarget.blur(); } },
@@ -122,19 +124,21 @@ function LinkProps({ r }) {
       <Sec>
         <Field label="Address" value={d.url} mono onSave={(url) => {
           if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-          S.update(r.id, { url, title: '', desc: '', image: '', embed: undefined, layout: youtubeId(url) ? 'embed' : d.layout });
+          if (!linkKey(url) || !confirmNewLinks([url], [d.url], r.id)) return false;
+          S.update(r.id, { url, linkInfo: retainedInfo(d, [url]), title: '', desc: '', image: '', site: '', icon: '', keywords: undefined, embed: undefined, layout: youtubeId(url) ? 'embed' : d.layout });
           A.fillPreview(r.id);
         }} />
         <Field label="Title" value={d.title} onSave={(title) => S.update(r.id, { title })} />
         <Field label="Description" value={d.desc} multiline onSave={(desc) => S.update(r.id, { desc })} />
         <div className="row">
-          <a className="btn sm" href={d.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Open</a>
+          <a data-id={r.id} className="btn sm" href={d.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Open</a>
           <button className="btn sm" onClick={() => A.copyText(d.url)}><Icon name="copy" size={14} /> Copy</button>
           <button className="btn sm" disabled={busy} onClick={() => { S.update(r.id, { title: '', desc: '', image: '' }); A.fillPreview(r.id); }}>
             {busy ? <span className="spinner" /> : <Icon name="refresh" size={14} />} Refresh
           </button>
         </div>
       </Sec>
+      {libraryLinks([r]).map(l => <Sec title="Read later" key={l.key}><LinkControls l={l} /></Sec>)}
       <Sec title="Layout">
         <Opts value={d.layout || 'card'} onChange={(layout) => S.update(r.id, { layout })} options={[
           { value: 'card', label: 'Card', icon: 'rows' },
@@ -384,7 +388,13 @@ export default function Inspector() {
           <>
             <Sec>
               {r.data.kind === 'post' && <Field label="Title" value={r.data.title} onSave={(title) => S.update(r.id, { title })} />}
-              <Field label={r.data.kind === 'post' ? 'Post text (Markdown)' : 'Message (Markdown)'} value={r.data.text} multiline onSave={(text) => { S.update(r.id, { text, edited: Date.now() }); A.fillEmbeds(r.id); }} />
+              <Field label={r.data.kind === 'post' ? 'Post text (Markdown)' : 'Message (Markdown)'} value={r.data.text} multiline onSave={(text) => {
+                const urls = findUrls(text);
+                if (!confirmNewLinks(urls, findUrls(r.data.text), r.id)) return false;
+                const changed = urls.join() !== findUrls(r.data.text).join();
+                S.update(r.id, { text, edited: Date.now(), ...(changed ? { embeds: undefined, linkInfo: retainedInfo(r.data, urls) } : {}) });
+                if (changed) A.fillEmbeds(r.id);
+              }} />
               {r.data.author?.name && <div className="insp-row"><span>From</span><span className="muted small">{r.data.author.name}</span></div>}
               {r.data.kind === 'post' && <button className="btn sm" onClick={() => S.smooth(() => S.ui.set({ mode: 'chat', post: r.id, sel: [] }))}><Icon name="forum" size={14} /> Open post</button>}
             </Sec>

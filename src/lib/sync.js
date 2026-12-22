@@ -286,14 +286,22 @@ export async function storageUsage() {
 // ---------------------------------------------------------------- link previews
 
 const previews = new Map();
-/** Title, description, image and icon for a web link (via the unfurl edge function). */
+export async function pageRequest(url, action, signal) {
+  const local = import.meta.env?.DEV || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const endpoint = import.meta.env?.VITE_UNFURL_URL || (local ? '/api/unfurl' : `${SUPABASE_URL}/functions/v1/unfurl`);
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+    body: JSON.stringify({ url, action }),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(18000)]) : AbortSignal.timeout(18000),
+  });
+  const result = await res.json();
+  if (!res.ok || result.error) throw Error(result.error || 'Page service unavailable.');
+  if ((action === 'archive' && !result.text) || (action === 'check' && !result.state)) throw Error('The page service needs an update.');
+  return result;
+}
+
 export function unfurl(url) {
-  if (!previews.has(url)) {
-    previews.set(url, fetch(`${SUPABASE_URL}/functions/v1/unfurl`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-      body: JSON.stringify({ url }),
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-  }
+  if (!previews.has(url)) previews.set(url, pageRequest(url, 'preview').catch(() => { previews.delete(url); return null; }));
   return previews.get(url);
 }
