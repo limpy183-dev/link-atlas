@@ -220,6 +220,14 @@ function AppearanceSection() {
           <div className="grow"><b>Snap to grid</b><span>Cards line up neatly when moved or resized.</span></div>
           <Toggle on={st.snap} onChange={(snap) => S.ui.set({ snap })} />
         </div>
+        <div className="set-row">
+          <div className="grow"><b>Show canvas toolbar</b><span>Quick access to cards, grid, zoom and undo.</span></div>
+          <Toggle label="Show canvas toolbar" on={st.showCanvasToolbar} onChange={(showCanvasToolbar) => S.ui.set({ showCanvasToolbar })} />
+        </div>
+        <div className="set-row">
+          <div className="grow"><b>Show navigation hint</b><span>Tips for panning, zooming and selecting cards.</span></div>
+          <Toggle label="Show navigation hint" on={st.showCanvasHint} onChange={(showCanvasHint) => S.ui.set({ showCanvasHint })} />
+        </div>
       </div>
     </>
   );

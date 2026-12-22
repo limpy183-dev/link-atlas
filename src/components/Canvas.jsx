@@ -262,6 +262,8 @@ export default function Canvas({ ch }) {
   const edRef = useRef(null); // the note being edited; its format bar is docked at the top of the canvas
   const highlight = S.useStore(S.ui, (s) => s.highlight);
   const grid = S.useStore(S.ui, (s) => s.grid);
+  const showCanvasToolbar = S.useStore(S.ui, (s) => s.showCanvasToolbar);
+  const showCanvasHint = S.useStore(S.ui, (s) => s.showCanvasHint);
   const snap = S.useStore(S.ui, (s) => s.snap);
   const hist = S.useStore(S.history, (s) => s);
   const mdCtx = useMdCtx(ws);
@@ -960,29 +962,31 @@ export default function Canvas({ ch }) {
         </div>
       )}
 
-      <div className="toolbar" onDoubleClick={(e) => e.stopPropagation()}>
-        <button className="icon-btn tip up" data-tip="Note (N)" onClick={() => addNote(viewCenter())}><Icon name="note" /></button>
-        <button className="icon-btn tip up" data-tip="Text (T)" onClick={() => addText(viewCenter())}><Icon name="text" /></button>
-        <button className="icon-btn tip up" data-tip="Link" onClick={() => addLink(viewCenter())}><Icon name="link" /></button>
-        <button className="icon-btn tip up" data-tip="Image or file" onClick={() => addFiles(viewCenter())}><Icon name="image" /></button>
-        <div className="sep" />
-        <button className={`icon-btn tip up tb-opt ${grid !== 'none' ? 'on' : ''}`} data-tip={`Grid: ${grid}`} onClick={() => S.ui.set({ grid: grid === 'dots' ? 'lines' : grid === 'lines' ? 'none' : 'dots' })}><Icon name="grid" /></button>
-        <button className={`icon-btn tip up ${snap ? 'on' : ''}`} data-tip={snap ? 'Snap to grid: on' : 'Snap to grid: off'} onClick={() => S.ui.set({ snap: !snap })}><Icon name="magnet" /></button>
-        <div className="sep" />
-        <button className="icon-btn tip up tb-opt" data-tip="Zoom out (-)" onClick={() => { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z / 1.25); }}><Icon name="zoomOut" /></button>
-        <button className="zoom tip up" data-tip="Reset to 100% (0)" onClick={() => { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1); }}>{Math.round(z * 100)}%</button>
-        <button className="icon-btn tip up tb-opt" data-tip="Zoom in (+)" onClick={() => { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z * 1.25); }}><Icon name="zoomIn" /></button>
-        <button className="icon-btn tip up" data-tip="Fit everything (1)" onClick={() => animateTo(fitCam())}><Icon name="fit" /></button>
-        <div className="sep" />
-        <button className="icon-btn tip up" data-tip={`Undo (${modKey}+Z)`} disabled={!hist.undo} onClick={() => S.undo()}><Icon name="undo" /></button>
-        <button className="icon-btn tip up tb-opt" data-tip={`Redo (${modKey}+Shift+Z)`} disabled={!hist.redo} onClick={() => S.redo()}><Icon name="redo" /></button>
-      </div>
+      {showCanvasToolbar && (
+        <div className="toolbar" onDoubleClick={(e) => e.stopPropagation()}>
+          <button className="icon-btn tip up" data-tip="Note (N)" onClick={() => addNote(viewCenter())}><Icon name="note" /></button>
+          <button className="icon-btn tip up" data-tip="Text (T)" onClick={() => addText(viewCenter())}><Icon name="text" /></button>
+          <button className="icon-btn tip up" data-tip="Link" onClick={() => addLink(viewCenter())}><Icon name="link" /></button>
+          <button className="icon-btn tip up" data-tip="Image or file" onClick={() => addFiles(viewCenter())}><Icon name="image" /></button>
+          <div className="sep" />
+          <button className={`icon-btn tip up tb-opt ${grid !== 'none' ? 'on' : ''}`} data-tip={`Grid: ${grid}`} onClick={() => S.ui.set({ grid: grid === 'dots' ? 'lines' : grid === 'lines' ? 'none' : 'dots' })}><Icon name="grid" /></button>
+          <button className={`icon-btn tip up ${snap ? 'on' : ''}`} data-tip={snap ? 'Snap to grid: on' : 'Snap to grid: off'} onClick={() => S.ui.set({ snap: !snap })}><Icon name="magnet" /></button>
+          <div className="sep" />
+          <button className="icon-btn tip up tb-opt" data-tip="Zoom out (-)" onClick={() => { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z / 1.25); }}><Icon name="zoomOut" /></button>
+          <button className="zoom tip up" data-tip="Reset to 100% (0)" onClick={() => { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1); }}>{Math.round(z * 100)}%</button>
+          <button className="icon-btn tip up tb-opt" data-tip="Zoom in (+)" onClick={() => { const r = rect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z * 1.25); }}><Icon name="zoomIn" /></button>
+          <button className="icon-btn tip up" data-tip="Fit everything (1)" onClick={() => animateTo(fitCam())}><Icon name="fit" /></button>
+          <div className="sep" />
+          <button className="icon-btn tip up" data-tip={`Undo (${modKey}+Z)`} disabled={!hist.undo} onClick={() => S.undo()}><Icon name="undo" /></button>
+          <button className="icon-btn tip up tb-opt" data-tip={`Redo (${modKey}+Shift+Z)`} disabled={!hist.redo} onClick={() => S.redo()}><Icon name="redo" /></button>
+        </div>
+      )}
 
       {cards.length > 0 && view.w > 700 && (
         <Minimap cards={cards} geo={geo} hOf={hOf} cam={camState} view={view}
           onJump={(x, y) => { cam.current = { ...cam.current, x: view.w / 2 - x * cam.current.z, y: view.h / 2 - y * cam.current.z }; apply(); }} />
       )}
-      {cards.length > 0 && sel.length === 0 && (
+      {showCanvasHint && cards.length > 0 && sel.length === 0 && (
         <div className="canvas-hint">Drag to pan · {modKey}+scroll to zoom · Shift+drag to select · double-click for a note</div>
       )}
     </div>
