@@ -286,6 +286,22 @@ await test('exports a workspace with its files and restores it on a clean device
 });
 
 console.log('\nLibrary management');
+await test('opening a synced archive retries a missed download and caches it for offline use', async () => {
+  fresh();
+  let requests = 0;
+  S.setRemoteFetch(async () => {
+    if (++requests === 1) throw new Error('Offline');
+    return new Blob(['Synced text']);
+  });
+  try {
+    assert.equal(await S.getBlob('remote-copy'), null);
+    assert.equal(await (await S.getBlob('remote-copy')).text(), 'Synced text');
+    assert.equal(await (await S.getBlob('remote-copy')).text(), 'Synced text');
+    assert.equal(requests, 2);
+  } finally {
+    S.setRemoteFetch(null);
+  }
+});
 await test('duplicate warnings include active locations, ignore trackers and keep distinct query values', () => {
   fresh();
   const ws = S.create('workspace', { name: 'Research' });

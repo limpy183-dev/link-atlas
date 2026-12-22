@@ -74,6 +74,18 @@ try {
   await p.reload();
   await library();
   await button('Language guides').click();
+  // A synced filter change must refresh the open collection without another click.
+  const remoteFilter = status => p.evaluate(async status => {
+    const S = await import('/src/lib/store.js');
+    const ws = S.live('welcome');
+    const collections = ws.data.collections.map(c => ({ ...c, status }));
+    S.applyRemote([{ ...ws, data: { ...ws.data, collections }, updated_at: ws.updated_at + 1 }]);
+  }, status);
+  await remoteFilter('Finished');
+  await mdn.waitFor({ state: 'detached' });
+  assert.equal(await p.getByLabel('Filter reading status').inputValue(), 'Finished');
+  await remoteFilter('Reading');
+  await mdn.waitFor();
   await ctx.setOffline(true);
   await button('Read offline', mdn).click();
   await p.getByText(/Offline article/).waitFor();

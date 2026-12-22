@@ -30,16 +30,18 @@ export default function Library() {
   const [limit, setLimit] = useState(PAGE);
   const [tab, setTab] = useState('links');
   const blank = { scope: 'ws', q: '', status: '', health: '' };
-  const [filters, setFilters] = useState(blank);
+  const [filterChoice, setFilterChoice] = useState(blank);
   const [editor, setEditor] = useState(null);
   const [selected, setSelected] = useState(null);
   const job = S.useStore(checking, s => s.job);
   const collections = S.live(ws)?.data.collections || [];
+  // Follow edits and removals from other devices while a saved collection is open.
+  const active = collections.find(c => c.id === filterChoice.id);
+  const filters = filterChoice.id ? active || blank : filterChoice;
   const { scope, q, health, status } = filters;
-  const active = collections.find(c => c.id === filters.id);
   const reset = () => { setSelected(null); setLimit(PAGE); };
-  const change = patch => { setFilters({ ...filters, ...patch, id: null, name: '' }); reset(); };
-  const apply = collection => { setFilters(collection || { ...blank, scope }); reset(); };
+  const change = patch => { setFilterChoice({ ...filters, ...patch, id: null, name: '' }); reset(); };
+  const apply = collection => { setFilterChoice(collection?.id ? { id: collection.id } : { ...blank, scope }); reset(); };
   const switchTab = value => { setTab(value); apply(null); };
 
   const items = useMemo(() => [...S.allRecords()].filter((r) => !r.deleted && r.type === 'item' && r.data.kind !== 'edge' && (scope === 'all' || r.data.ws === ws)),

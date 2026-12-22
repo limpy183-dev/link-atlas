@@ -461,6 +461,8 @@ export function loadFile(id) {
 }
 
 export async function getBlob(id) {
+  // An explicit read can retry after reconnecting or after the upload completes.
+  failed.delete(id);
   await loadFile(id);
   return (await idb.get('blobs', id))?.blob || null;
 }
