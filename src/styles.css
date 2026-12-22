@@ -212,7 +212,8 @@ button.chip:hover { background: var(--active); }
 .app > .main { grid-column: 3; grid-row: 1; }
 .app > .inspector { grid-column: 4; grid-row: 1; }
 .rail-tip { position: fixed; z-index: 300; transform: translateY(-50%); background: #111118; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: var(--shadow); pointer-events: none; animation: pop 0.15s var(--ease); }
-.app.no-sidebar .sidebar { display: none; }
+.app.no-sidebar .sidebar { width: 0; border: 0; box-shadow: none; animation: none; }
+.app.no-sidebar .sidebar > :not(.sb-divider) { display: none; }
 .sb-backdrop { display: none; }
 
 /* ---- workspace rail */
@@ -248,7 +249,13 @@ button.chip:hover { background: var(--active); }
 .tip.up[data-tip]:hover::after { left: 50%; top: auto; bottom: calc(100% + 8px); translate: -50% 0; }
 
 /* ---- sidebar */
-.sidebar { width: 268px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; position: relative; }
+.sidebar { width: var(--sidebar-width); max-width: 45vw; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; position: relative; container-type: inline-size; }
+.sb-divider { position: absolute; inset: 0 -6px 0 auto; width: 10px; z-index: 10; cursor: col-resize; touch-action: none; user-select: none; }
+.sb-divider::after { content: ''; position: absolute; inset: 0 4px; background: var(--accent); opacity: 0; transition: opacity 120ms; }
+.sb-divider:is(:hover, :active, :focus-visible)::after { opacity: 1; }
+@container (max-width: 245px) {
+  .sb-search .kbd { display: none; }
+}
 .sb-head { height: 56px; padding: 0 10px 0 16px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .sb-head h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; flex: 1; min-width: 0; }
 .sb-search { margin: 12px 12px 4px; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-3); font-size: 13px; transition: border-color 0.15s, box-shadow 0.15s; box-shadow: var(--shadow-xs); }
@@ -297,7 +304,7 @@ button.chip:hover { background: var(--active); }
 .status-dot.error { background: var(--danger); }
 .user-panel .who { flex: 1; min-width: 0; line-height: 1.25; }
 .user-panel .who b { display: block; font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.user-panel .who span { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.user-panel .who span { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
 
 /* ---- main area */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); position: relative; container: main / inline-size; }
@@ -842,7 +849,6 @@ button.chip:hover { background: var(--active); }
   .ws-btn, .ws-icon { width: 42px; height: 42px; }
   .sidebar { position: fixed; left: 60px; top: 0; bottom: 0; z-index: 60; box-shadow: var(--shadow-lg); animation: slide-left 0.25s var(--ease); max-width: calc(100vw - 76px); }
   .sb-backdrop { display: block; position: fixed; inset: 0 0 0 60px; z-index: 59; background: rgba(10, 10, 20, 0.35); animation: fade 0.2s; }
-  .app.no-sidebar .sidebar { display: none; }
 .sb-backdrop { display: none; }
   .msg { padding-right: 12px; }
   .toolbar { bottom: 10px; max-width: calc(100% - 20px); overflow-x: auto; }

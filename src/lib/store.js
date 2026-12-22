@@ -517,6 +517,7 @@ export const ui = createStore({
   toasts: [],
   inspector: saved.inspector ?? (typeof innerWidth === 'number' && innerWidth >= 1440),
   sidebar: saved.sidebar ?? true,
+  sidebarWidth: saved.sidebarWidth ?? 268,
   collapsed: saved.collapsed || {},
   theme: saved.theme || 'light',
   accent: saved.accent || 'indigo',
@@ -540,7 +541,7 @@ ui.sub(() => {
   clearTimeout(uiSaveT);
   uiSaveT = setTimeout(() => {
     const s = ui.get();
-    const keep = ['ws', 'ch', 'lastCh', 'mode', 'modes', 'inspector', 'sidebar', 'collapsed', 'theme', 'accent', 'wheel', 'motion', 'grid', 'snap', 'welcomed'];
+    const keep = ['ws', 'ch', 'lastCh', 'mode', 'modes', 'inspector', 'sidebar', 'sidebarWidth', 'collapsed', 'theme', 'accent', 'wheel', 'motion', 'grid', 'snap', 'welcomed'];
     localStorage.setItem('la-ui', JSON.stringify(Object.fromEntries(keep.map((k) => [k, s[k]]))));
   }, 200);
 });

@@ -1,5 +1,5 @@
 // Left panel: the workspace's channel tree (drag to reorder or nest), search, library and the account panel.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as S from '../lib/store.js';
 import { sync } from '../lib/sync.js';
 import { modKey } from '../lib/util.js';
@@ -165,8 +165,55 @@ function UserPanel() {
   );
 }
 
+const MIN_WIDTH = 208;
+const MAX_WIDTH = 520;
+
+function SidebarDivider() {
+  const drag = useRef(null);
+  const width = S.useStore(S.ui, (s) => s.sidebar ? s.sidebarWidth : 0);
+  function resize(value, restoreWidth) {
+    const max = Math.min(MAX_WIDTH, innerWidth <= 720 ? innerWidth - 76 : innerWidth * 0.45);
+    S.ui.set(value < 150
+      ? { sidebar: false, sidebarWidth: restoreWidth }
+      : { sidebar: true, sidebarWidth: Math.round(Math.min(max, Math.max(MIN_WIDTH, value))) });
+  }
+  return (
+    <div className="sb-divider" role="separator" aria-orientation="vertical" tabIndex={0}
+      aria-label="Sidebar width" aria-valuemin={0} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
+      title="Drag to resize sidebar · Enter to toggle"
+      onPointerDown={(e) => {
+        if (e.button !== 0 || drag.current) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const { sidebar, sidebarWidth } = S.ui.get();
+        drag.current = { id: e.pointerId, x: e.clientX, width: e.currentTarget.parentElement.offsetWidth, sidebar, sidebarWidth };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (d?.id === e.pointerId) resize(d.width + e.clientX - d.x, d.sidebarWidth);
+      }}
+      onPointerCancel={() => {
+        if (drag.current) {
+          const { sidebar, sidebarWidth } = drag.current;
+          S.ui.set({ sidebar, sidebarWidth });
+        }
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+      onKeyDown={(e) => {
+        const current = e.currentTarget.parentElement.offsetWidth;
+        if (e.key === 'Enter') S.ui.set({ sidebar: !width });
+        else if (e.key === 'ArrowLeft') resize(current <= MIN_WIDTH ? 0 : current - 16, S.ui.get().sidebarWidth);
+        else if (e.key === 'ArrowRight') resize(current ? current + 16 : MIN_WIDTH, S.ui.get().sidebarWidth);
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    />
+  );
+}
+
 export default function Sidebar() {
   S.useData();
+  const width = S.useStore(S.ui, (s) => s.sidebarWidth);
   const ws = S.useStore(S.ui, (s) => s.ws);
   const ch = S.useStore(S.ui, (s) => s.ch);
   const view = S.useStore(S.ui, (s) => s.view);
@@ -190,7 +237,8 @@ export default function Sidebar() {
     ]);
   };
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" style={{ '--sidebar-width': width + 'px' }}>
+      <SidebarDivider />
       <div className="sb-head" style={{ cursor: w ? 'pointer' : 'default' }} onClick={wsMenu}>
         <h2 className="ellipsis">{w?.data.name || 'Link Atlas'}</h2>
         {w && <Icon name="chevDown" size={16} />}
