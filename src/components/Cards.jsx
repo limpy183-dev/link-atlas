@@ -113,7 +113,7 @@ export function Embed({ e, ctx }) {
     <div className="embed" style={{ '--e-color': e.color || undefined }}>
       <div className="e-main">
         {(e.site || e.icon) && <div className="e-site">{e.icon && <Favicon url={e.url} icon={e.icon} size={14} />}{e.site}</div>}
-        {e.author && <div className="e-author">{e.author}</div>}
+        {e.author && <div className="e-author">{e.authorIcon && <FileImg src={e.authorIcon} className="embed-icon" />}{e.author}</div>}
         {e.title && (e.url ? <a className="e-title" href={e.url} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()}>{e.title}</a> : <div className="e-title">{e.title}</div>)}
         {e.desc && <Markdown className="e-desc" text={e.desc} ctx={ctx} />}
         {e.fields?.length > 0 && (
@@ -124,7 +124,7 @@ export function Embed({ e, ctx }) {
           : <div className="e-play" onClick={(ev) => { ev.stopPropagation(); setPlay(true); }}><FileImg src={e.thumb || e.image} alt="" fallback={<div style={{ aspectRatio: '16/9', background: '#111' }} />} /></div>)}
         {!player && e.video && <video className="e-image" src={S.fileUrlNow(e.video.id) || undefined} autoPlay loop muted playsInline />}
         {!player && big && <FileImg className="e-image" src={big} alt="" onClick={(ev) => { ev.stopPropagation(); openLightbox([big.id ? big : { url: big.url, name: e.title }], 0); }} />}
-        {e.footer && <div className="e-footer">{e.footer}</div>}
+        {e.footer && <div className="e-footer">{e.footerIcon && <FileImg src={e.footerIcon} className="embed-icon" />}{e.footer}</div>}
       </div>
       {!big && !player && e.thumb && <FileImg className="e-thumb" src={e.thumb} alt="" />}
     </div>

@@ -282,8 +282,7 @@ export function fileIdsOf(r) {
   const out = [];
   for (const f of d.files || []) if (f?.id) out.push(f.id);
   for (const e of d.embeds || []) {
-    if (e.thumb?.id) out.push(e.thumb.id);
-    if (e.image?.id) out.push(e.image.id);
+    for (const f of [e.thumb, e.image, e.video, e.authorIcon, e.footerIcon]) if (f?.id) out.push(f.id);
   }
   for (const k of ['thumb', 'cover', 'iconFile']) if (d[k]?.id) out.push(d[k].id);
   if (d.author?.avatar?.id) out.push(d.author.avatar.id);

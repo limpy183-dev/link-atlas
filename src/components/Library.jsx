@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import * as S from '../lib/store.js';
 import { removeCloudFiles } from '../lib/sync.js';
 import { domain, fmtBytes, fmtShortDate, timeAgo } from '../lib/util.js';
+import { libraryLinks } from '../lib/library.js';
 import { titleOf } from '../lib/search.js';
 import { plainOf } from './Chat.jsx';
 import { kindIcon, kindLabel } from './Cards.jsx';
@@ -37,15 +38,11 @@ export default function Library() {
     [version, ws, scope]);
 
   const data = useMemo(() => {
-    const links = new Map();
+    const links = libraryLinks(items);
     const media = [];
     const files = [];
     for (const r of items) {
       const d = r.data;
-      if (d.kind === 'link') links.set(d.url, { url: d.url, title: d.title, desc: d.desc, image: d.image, icon: d.icon, site: d.site, r, ts: d.ts });
-      for (const e of d.embeds || []) {
-        if (e.url && !links.has(e.url)) links.set(e.url, { url: e.url, title: e.title, desc: e.desc, image: e.thumb?.url || e.image?.url, imageRef: e.thumb?.id ? e.thumb : e.image?.id ? e.image : null, site: e.site, r, ts: d.ts });
-      }
       for (const f of d.files || []) {
         if (f.missing || f.sticker) continue;
         if (f.type?.startsWith('image/') || f.type?.startsWith('video/')) media.push({ f, r, ts: d.ts });
@@ -57,7 +54,7 @@ export default function Library() {
     const pinned = items.filter((r) => r.data.pinned || r.data.starred).sort((a, b) => (b.data.ts || 0) - (a.data.ts || 0));
     const trash = [...S.allRecords()].filter((r) => r.deleted && r.data.delRoot && !r.data.purged && (scope === 'all' || r.type === 'workspace' || r.data.ws === ws))
       .sort((a, b) => (b.data.delAt || 0) - (a.data.delAt || 0));
-    return { links: [...links.values()].sort(byTs), media: media.sort(byTs), files: files.sort(byTs), pinned, trash };
+    return { links, media: media.sort(byTs), files: files.sort(byTs), pinned, trash };
   }, [items, version]);
 
   const ql = q.toLowerCase().trim();
@@ -107,12 +104,12 @@ export default function Library() {
           <>
             <div className="lib-grid">
               {links.slice(0, limit).map((l, i) => (
-                <div key={l.url} className="lib-item" style={{ animationDelay: `${Math.min(i, 20) * 20}ms` }} onClick={() => window.open(l.url, '_blank', 'noopener')}>
+                <div key={l.url} className="lib-item" title={l.url} style={{ animationDelay: `${Math.min(i, 20) * 20}ms` }} onClick={() => window.open(l.url, '_blank', 'noopener')}>
                   <div className="link-card" style={{ display: 'flex', flexDirection: 'column' }}>
                     {l.imageRef ? <FileImg src={l.imageRef} className="lc-img" style={{ objectFit: 'cover', width: '100%' }} alt="" /> : l.image && <div className="lc-img" style={{ backgroundImage: `url("${l.image}")` }} />}
                     <div className="lc-body">
                       <div className="lc-site"><Favicon url={l.url} icon={l.icon} />{l.site || domain(l.url)}</div>
-                      <div className="lc-title">{l.title || domain(l.url)}</div>
+                      <div className="lc-title">{l.title || l.url}</div>
                       {l.desc && <div className="lc-desc">{l.desc}</div>}
                       <div className="row small muted" style={{ marginTop: 6 }}>
                         <span className="ellipsis grow">{where(l.r)}</span>

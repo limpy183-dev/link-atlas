@@ -248,7 +248,7 @@ export async function importDiscord(src, backup, opts, onProgress = () => {}) {
   // Drop categories that ended up empty.
   const usedParents = new Set(channelRecs.map((r) => r.data.parent).filter(Boolean));
   const finalChannels = channelRecs.filter((r) => r.data.kind !== 'category' || usedParents.has(r.id));
-  report.channels = finalChannels.filter((r) => r.data.kind !== 'category').length;
+  report.channels = finalChannels.filter((r) => r.data.kind !== 'category' && !S.get(r.id)).length;
   await S.putMany(finalChannels);
 
   // ---- messages
@@ -283,6 +283,8 @@ export async function importDiscord(src, backup, opts, onProgress = () => {}) {
     for (let i = 0; i < (m.embeds || []).length; i++) {
       const e = m.embeds[i];
       const media = async (key, obj) => okRef(await fileFor(L.embeds?.[`${i}.${key}`], null, { type: obj?.content_type, w: obj?.width, h: obj?.height }));
+      const authorIcon = await media('author', e.author);
+      const footerIcon = await media('footer', e.footer);
       const thumb = (await media('thumbnail', e.thumbnail)) || ext(e.thumbnail);
       const image = (await media('image', e.image)) || ext(e.image);
       const video = e.type === 'gifv' ? await media('video', e.video) : null;
@@ -292,7 +294,7 @@ export async function importDiscord(src, backup, opts, onProgress = () => {}) {
         thumb, image, video: video || undefined,
         embed: (e.video?.url && embedUrl(e.video.url)) || (e.type === 'video' && e.url && embedUrl(e.url)) || undefined,
         fields: e.fields?.length ? e.fields.map((f) => ({ name: f.name, value: f.value })) : undefined,
-        footer: e.footer?.text,
+        footer: e.footer?.text, authorIcon: authorIcon || undefined, footerIcon: footerIcon || undefined,
       }));
     }
     const avatar = okRef(await fileFor(L.avatar, `avatar-${a.id}.png`));
@@ -312,6 +314,31 @@ export async function importDiscord(src, backup, opts, onProgress = () => {}) {
     });
   };
 
+  // Older imports omitted embed icons. Fill only those gaps, preserving local edits and deletions.
+  const restoreIcons = async (id, m) => {
+    const rec = S.live(id);
+    const paths = m?._local?.embeds;
+    if (!opts.files || !paths || rec?.data.ws !== ws || !rec.data.embeds?.length) return;
+    const embeds = rec.data.embeds.slice();
+    let changed = false;
+    for (const [i, e] of embeds.entries()) {
+      const source = m.embeds?.[i];
+      if (!source || source.url !== e.url || source.title !== e.title) continue;
+      for (const key of ['author', 'footer']) {
+        const path = paths[`${i}.${key}`];
+        const field = key + 'Icon';
+        if (!path || e[field]) continue;
+        const icon = okRef(await fileFor(path));
+        if (icon) {
+          embeds[i] = { ...embeds[i], [field]: icon };
+          changed = true;
+        }
+      }
+    }
+    if (changed && S.live(id) === rec) {
+      await S.putMany([{ id, type: rec.type, data: { ...rec.data, embeds } }], { overwrite: true });
+    }
+  };
   const tagName = (forum, id) => (forum.available_tags || []).find((t) => t.id === id)?.name;
   let batch = [];
   const flushBatch = async () => {
@@ -334,14 +361,20 @@ export async function importDiscord(src, backup, opts, onProgress = () => {}) {
     const out = new Array(msgs.length);
     await pool(msgs, 4, async (m, i) => {
       if (m === starter || m.type === 21) { done++; return; }
-      if (S.get('dc-' + m.id)) { done++; return; }
+      if (S.get('dc-' + m.id)) {
+        await restoreIcons('dc-' + m.id, m);
+        done++;
+        return;
+      }
       out[i] = { id: 'dc-' + m.id, type: 'item', data: await convert(m, t) };
       done++;
       if (done % 50 === 0) progress('Importing messages');
     });
     for (const r of out) if (r) batch.push(r);
     report.messages += out.filter(Boolean).length;
-    if (t.post) {
+    if (t.post && S.get(t.post)) {
+      await restoreIcons(t.post, starter);
+    } else if (t.post) {
       const th = t.thread;
       const body = starter ? await convert(starter, { ch: t.ch }) : { ws, ch: t.ch, kind: 'msg' };
       const firstImage = (body.files || []).find((f) => f.type?.startsWith('image/') && !f.missing) ||

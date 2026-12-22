@@ -30,6 +30,7 @@ Object.assign(idb, {
 });
 
 const U = await import('../src/lib/util.js');
+const { libraryLinks } = await import('../src/lib/library.js');
 const { md, mdPlain } = await import('../src/lib/markdown.js');
 const { readZip, readEntry, writeZip } = await import('../src/lib/zip.js');
 const S = await import('../src/lib/store.js');
@@ -55,6 +56,22 @@ console.log('\nHelpers');
 await test('finds links in text and trims sentence punctuation', () => {
   assert.deepEqual(U.findUrls('see https://a.com/x, and (https://b.org/y_(z)). Done'), ['https://a.com/x', 'https://b.org/y_(z)']);
   assert.deepEqual(U.findUrls('nothing here, just www.no-scheme.com'), []);
+});
+await test('Library includes plain URLs, keeps previews and sorts by latest occurrence after reload', () => {
+  const url = 'https://example.com/a';
+  const recent = { id: 'a', data: { kind: 'msg', ts: 3, text: url + '.' } };
+  const post = { id: 'b', data: { kind: 'post', ts: 2, text: '[read](https://example.org/b)' } };
+  const older = { id: 'c', data: { kind: 'msg', ts: 1, embeds: [{ url, title: 'Preview' }] } };
+  for (const items of [[older, post, recent], [recent, post, older]]) {
+    const links = libraryLinks(items);
+    assert.deepEqual(links.map(l => l.url), [url, 'https://example.org/b']);
+    assert.equal(links[0].r, recent);
+    assert.equal(links[0].title, 'Preview');
+  }
+});
+await test('embed icons remain referenced for archive export and cleanup', () => {
+  const embeds = [{ authorIcon: { id: 'author' }, footerIcon: { id: 'footer' } }];
+  assert.deepEqual(S.fileIdsOf({ data: { embeds } }), ['author', 'footer']);
 });
 await test('recognises URLs and domains', () => {
   assert.equal(U.isUrl('https://example.com/path?q=1'), true);
@@ -280,6 +297,36 @@ function filesOf(root) {
   walk(root, '');
   return out;
 }
+
+await test('upgrading an old Discord import restores icons without replacing edits or duplicating posts', async () => {
+  fresh();
+  const backup = { guild: { id: '42', name: 'Demo' }, channels: [
+    { id: '1', type: 0 }, { id: '2', type: 15 }, { id: '3', type: 11, parent_id: '2', name: 'Post' },
+  ] };
+  const opts = { files: true };
+  const records = ['dc-4', 'dc-p-3'].map((id, i) => ({
+    id, type: 'item', data: { ws: 'dc-42', ch: i ? 'dc-2' : 'dc-1', kind: i ? 'post' : 'msg',
+      text: 'local edit', embeds: [{ title: 'Preview' }] },
+  }));
+  await S.putMany(records);
+  const src = {
+    text: async path => path.startsWith('messages/') ? JSON.stringify({
+      id: path === 'messages/1.jsonl' ? '4' : '3', content: 'original', embeds: [{ title: 'Preview' }],
+      _local: { embeds: { '0.author': 'a.png', '0.footer': 'b.png' } },
+    }) : null,
+    blob: async () => new Blob(['icon'], { type: 'image/png' }),
+  };
+  const first = await I.importDiscord(src, backup, opts);
+  assert.equal(first.files, 2);
+  for (const { id } of records) {
+    assert.equal(S.live(id).data.text, 'local edit');
+    assert.equal(S.fileIdsOf(S.live(id)).length, 2);
+  }
+  const before = S.recordCount();
+  const again = await I.importDiscord(src, backup, opts);
+  assert.equal(again.files + again.messages + again.posts + again.channels, 0);
+  assert.equal(S.recordCount(), before);
+});
 
 const backupDir = findBackup();
 if (!backupDir) {
