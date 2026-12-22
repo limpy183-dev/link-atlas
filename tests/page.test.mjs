@@ -49,3 +49,33 @@ test('page service rejects non-public addresses and invalid protocols', async ()
     assert.equal(result.ok, false);
   }
 });
+
+test('hosted reader uses native fetch, checks redirect addresses and keeps paths out of DNS', async t => {
+  const requests = [];
+  const queries = [];
+  const previous = globalThis.Deno;
+  globalThis.Deno = {
+    errors: { NotFound: class extends Error {} },
+    async resolveDns() { throw Error('Native DNS unavailable'); },
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.Deno;
+    else globalThis.Deno = previous;
+  });
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === 'cloudflare-dns.com') {
+      queries.push(url);
+      const address = url.searchParams.get('name') === 'example.org' ? '93.184.216.34' : '127.0.0.1';
+      const Answer = url.searchParams.get('type') === 'A' ? [{ type: 1, data: address }] : [];
+      return Response.json({ Status: 0, Answer });
+    }
+    requests.push(url.href);
+    assert.equal(options.redirect, 'manual');
+    return Response.redirect('https://private.example.org/', 302);
+  });
+  await assert.rejects(getPage(start), /blocked/);
+  assert.deepEqual(requests, [start.href]);
+  assert.equal(queries.length, 4);
+  assert.ok(queries.every(url => !url.href.includes('first')));
+});

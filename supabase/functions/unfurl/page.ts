@@ -4,8 +4,7 @@ import { get as http } from "node:http";
 import { get as https } from "node:https";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 
-// Resolve and connect to the checked address, including on each redirect.
-// Preserve the original host for HTTP, SNI and certificate verification.
+// Test resolved addresses as well as literals on each redirect.
 export function publicAddress(ip: string) {
   if (ip.includes(":")) return /^[23][\da-f]{3}:/i.test(ip) && !/^(2001:(0:|:|db8:)|2002:)/i.test(ip);
   const [a, b] = ip.split(".").map(Number);
@@ -15,10 +14,42 @@ export function publicAddress(ip: string) {
     !(a === 198 && (b === 18 || b === 19));
 }
 
+// The hosted edge runtime supports fetch, but may disable raw sockets and DNS.
+// Only the hostname goes to the fallback resolver, never the URL path or query.
+async function edgeAddresses(host: string, signal: AbortSignal) {
+  if (host.includes(":") || /^[\d.]+$/.test(host)) return [host];
+  if (!host.includes(".") || !/^[a-z0-9.-]+$/i.test(host)) throw Error("blocked");
+  const addresses = await Promise.all((["A", "AAAA"] as const).map(async type => {
+    try {
+      return await Deno.resolveDns(host, type, { signal });
+    } catch (error) {
+      if (error instanceof Deno.errors.NotFound) return [];
+      const res = await fetch("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(host) + "&type=" + type, {
+        signal, redirect: "error", headers: { Accept: "application/dns-json" },
+      });
+      if (!res.ok) throw Error("DNS unavailable");
+      const data = await res.json();
+      if (data.Status !== 0 && data.Status !== 3) throw Error("DNS unavailable");
+      return (data.Answer || []).filter((a: { type: number }) => a.type === 1 || a.type === 28)
+        .map((a: { data: string }) => a.data) as string[];
+    }
+  }));
+  return addresses.flat();
+}
+
 export async function requestPage(url: URL, signal: AbortSignal): Promise<Response> {
   const hostname = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.port ||
       /(^|\.)(localhost|local|internal)$/i.test(hostname)) throw Error("blocked");
+  const headers = { "User-Agent": "Mozilla/5.0 (compatible; LinkAtlasBot/1.0)",
+    Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" };
+  if (typeof Deno !== "undefined") {
+    const addresses = await edgeAddresses(hostname, signal);
+    if (!addresses.length) throw Error("DNS unavailable");
+    if (!addresses.every(publicAddress)) throw Error("blocked");
+    return fetch(url, { redirect: "manual", signal, headers });
+  }
+  // Local development runs on the user's network. Pin the verified IP for the connection.
   const ips = await lookup(hostname, { all: true });
   if (!ips.length || !ips.every(({ address }) => publicAddress(address))) throw Error("blocked");
   const ip = ips.find(i => i.family === 4) || ips[0];
@@ -27,8 +58,7 @@ export async function requestPage(url: URL, signal: AbortSignal): Promise<Respon
     const get = url.protocol === "https:" ? https : http;
     const req = get({
       hostname: ip.address, servername: hostname, path: url.pathname + url.search, agent: false, signal,
-      headers: { Host: url.host, "User-Agent": "Mozilla/5.0 (compatible; LinkAtlasBot/1.0)",
-        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Encoding": "identity" },
+      headers: { ...headers, Host: url.host, "Accept-Encoding": "identity" },
     }, res => {
       const headers = new Headers();
       for (const name of ["content-type", "location"]) if (res.headers[name]) headers.set(name, String(res.headers[name]));

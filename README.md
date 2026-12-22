@@ -71,7 +71,7 @@ deno check --config supabase/functions/unfurl/deno.json supabase/functions/unfur
 npx supabase@3 functions deploy unfurl --remote=ptqjjsuszmhginyasihd --no-verify-jwt --use-api
 ```
 
-For a different reader endpoint, set `VITE_UNFURL_URL` at build time. The reader receives the target URL for previews, checks and consented archives. It follows up to five redirects, checks each destination and makes requests without browser cookies.
+For a different reader endpoint, set `VITE_UNFURL_URL` at build time. The reader receives the target URL for previews, checks and consented archives. It follows up to five redirects, checks each destination and makes requests without browser cookies. If the hosted runtime restricts native DNS, the reader checks the hostname through Cloudflare DNS over HTTPS before fetching the page.
 
 ## Project layout
 

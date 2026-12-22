@@ -191,7 +191,7 @@ export async function handle(req: Request) {
   } catch (e) {
     const msg = (e as Error)?.message || "";
     const error = msg === "blocked" ? "Only public web addresses on standard ports are supported." :
-      /^(Too many redirects|Only HTML|Page (exceeds|returned)|No readable text)/.test(msg) ? msg : "Could not reach this site.";
+      /^(DNS unavailable|Too many redirects|Only HTML|Page (exceeds|returned)|No readable text)/.test(msg) ? msg : "Could not reach this site.";
     if (action === "check") return json({ state: "unavailable", reason: error });
     return json({ error }, 422);
   }
