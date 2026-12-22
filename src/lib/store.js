@@ -524,6 +524,7 @@ export const ui = createStore({
   motion: saved.motion ?? true,
   grid: saved.grid || 'dots', // dots | lines | none
   snap: saved.snap ?? false,
+  canvasControlsHidden: saved.canvasControlsHidden ?? false,
   showCanvasToolbar: saved.showCanvasToolbar ?? true,
   showCanvasHint: saved.showCanvasHint ?? true,
   showMinimap: saved.showMinimap ?? true,
@@ -543,7 +544,7 @@ ui.sub(() => {
   clearTimeout(uiSaveT);
   uiSaveT = setTimeout(() => {
     const s = ui.get();
-    const keep = ['ws', 'ch', 'lastCh', 'mode', 'modes', 'inspector', 'sidebar', 'sidebarWidth', 'collapsed', 'theme', 'accent', 'wheel', 'motion', 'grid', 'snap', 'showCanvasToolbar', 'showCanvasHint', 'showMinimap', 'welcomed'];
+    const keep = ['ws', 'ch', 'lastCh', 'mode', 'modes', 'inspector', 'sidebar', 'sidebarWidth', 'collapsed', 'theme', 'accent', 'wheel', 'motion', 'grid', 'snap', 'canvasControlsHidden', 'showCanvasToolbar', 'showCanvasHint', 'showMinimap', 'welcomed'];
     localStorage.setItem('la-ui', JSON.stringify(Object.fromEntries(keep.map((k) => [k, s[k]]))));
   }, 200);
 });

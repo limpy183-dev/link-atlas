@@ -220,6 +220,12 @@ function AppearanceSection() {
           <div className="grow"><b>Snap to grid</b><span>Cards line up neatly when moved or resized.</span></div>
           <Toggle on={st.snap} onChange={(snap) => S.ui.set({ snap })} />
         </div>
+        {st.canvasControlsHidden && (
+          <div className="set-row">
+            <div className="grow"><b>Canvas controls hidden</b><span>Press H on the canvas to restore the controls enabled below.</span></div>
+            <button className="btn" onClick={() => S.ui.set({ canvasControlsHidden: false })}>Restore controls</button>
+          </div>
+        )}
         <div className="set-row">
           <div className="grow"><b>Show canvas toolbar</b><span>Quick access to cards, grid, zoom and undo.</span></div>
           <Toggle label="Show canvas toolbar" on={st.showCanvasToolbar} onChange={(showCanvasToolbar) => S.ui.set({ showCanvasToolbar })} />
@@ -396,7 +402,7 @@ function StorageSection() {
 
 const SHORTCUTS = [
   ['General', [[`${modKey} K`, 'Search everything'], [`${modKey} Z`, 'Undo'], [`${modKey} Shift Z`, 'Redo'], ['Alt ↑ / ↓', 'Previous / next channel'], ['?', 'Show shortcuts']]],
-  ['Canvas', [['Double-click', 'New note'], ['N / T', 'New note / text box'], ['H', 'Hide or show toolbar, navigation hint and minimap'], ['Drag', 'Pan'], [`${modKey} scroll`, 'Zoom'], ['Shift drag', 'Select an area'], ['Space drag', 'Pan from anywhere'],
+  ['Canvas', [['Double-click', 'New note'], ['N / T', 'New note / text box'], ['H', 'Hide or restore enabled canvas controls'], ['Drag', 'Pan'], [`${modKey} scroll`, 'Zoom'], ['Shift drag', 'Select an area'], ['Space drag', 'Pan from anywhere'],
     ['Enter', 'Edit the selected note'], ['Del', 'Delete selection'], [`${modKey} D`, 'Duplicate'], [`${modKey} C / V`, 'Copy / paste cards'], ['Arrows', 'Nudge (Shift: 20px)'], ['1 / 0', 'Fit all / zoom 100%']]],
   ['Notes', [[`${modKey} B / I / U`, 'Bold / italic / underline'], ['Tab', 'Indent'], ['- or 1. or [] + space', 'Bullet, numbered or check list'], ['# + space', 'Heading'], ['Esc', 'Stop editing']]],
   ['Chat', [['Enter', 'Send'], ['Shift Enter', 'New line'], ['↑', 'Edit your last message'], ['Esc', 'Cancel reply']]],

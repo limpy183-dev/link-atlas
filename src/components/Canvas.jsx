@@ -262,9 +262,9 @@ export default function Canvas({ ch }) {
   const edRef = useRef(null); // the note being edited; its format bar is docked at the top of the canvas
   const highlight = S.useStore(S.ui, (s) => s.highlight);
   const grid = S.useStore(S.ui, (s) => s.grid);
-  const showCanvasToolbar = S.useStore(S.ui, (s) => s.showCanvasToolbar);
-  const showMinimap = S.useStore(S.ui, (s) => s.showMinimap);
-  const showCanvasHint = S.useStore(S.ui, (s) => s.showCanvasHint);
+  const showCanvasToolbar = S.useStore(S.ui, (s) => !s.canvasControlsHidden && s.showCanvasToolbar);
+  const showMinimap = S.useStore(S.ui, (s) => !s.canvasControlsHidden && s.showMinimap);
+  const showCanvasHint = S.useStore(S.ui, (s) => !s.canvasControlsHidden && s.showCanvasHint);
   const snap = S.useStore(S.ui, (s) => s.snap);
   const hist = S.useStore(S.history, (s) => s);
   const mdCtx = useMdCtx(ws);
@@ -767,8 +767,9 @@ export default function Canvas({ ch }) {
     else if (!mod && e.key === '1') animateTo(fitCam());
     else if (!mod && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && e.key.toLowerCase() === 'h') {
       e.preventDefault();
-      const show = !(st.showCanvasToolbar || st.showCanvasHint || st.showMinimap);
-      S.ui.set({ showCanvasToolbar: show, showCanvasHint: show, showMinimap: show });
+      if (st.canvasControlsHidden || st.showCanvasToolbar || st.showCanvasHint || st.showMinimap) {
+        S.ui.set({ canvasControlsHidden: !st.canvasControlsHidden });
+      }
     }
     else if (!mod && e.key.toLowerCase() === 'n') { e.preventDefault(); addNote(pointerOrCenter()); }
     else if (!mod && e.key.toLowerCase() === 't') { e.preventDefault(); addText(pointerOrCenter()); }
