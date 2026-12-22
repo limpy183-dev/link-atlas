@@ -263,6 +263,7 @@ export default function Canvas({ ch }) {
   const highlight = S.useStore(S.ui, (s) => s.highlight);
   const grid = S.useStore(S.ui, (s) => s.grid);
   const showCanvasToolbar = S.useStore(S.ui, (s) => s.showCanvasToolbar);
+  const showMinimap = S.useStore(S.ui, (s) => s.showMinimap);
   const showCanvasHint = S.useStore(S.ui, (s) => s.showCanvasHint);
   const snap = S.useStore(S.ui, (s) => s.snap);
   const hist = S.useStore(S.history, (s) => s);
@@ -982,7 +983,7 @@ export default function Canvas({ ch }) {
         </div>
       )}
 
-      {cards.length > 0 && view.w > 700 && (
+      {showMinimap && cards.length > 0 && view.w > 700 && (
         <Minimap cards={cards} geo={geo} hOf={hOf} cam={camState} view={view}
           onJump={(x, y) => { cam.current = { ...cam.current, x: view.w / 2 - x * cam.current.z, y: view.h / 2 - y * cam.current.z }; apply(); }} />
       )}

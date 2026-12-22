@@ -228,6 +228,10 @@ function AppearanceSection() {
           <div className="grow"><b>Show navigation hint</b><span>Tips for panning, zooming and selecting cards.</span></div>
           <Toggle label="Show navigation hint" on={st.showCanvasHint} onChange={(showCanvasHint) => S.ui.set({ showCanvasHint })} />
         </div>
+        <div className="set-row">
+          <div className="grow"><b>Show minimap</b><span>Click or drag on the map to move around the canvas.</span></div>
+          <Toggle label="Show minimap" on={st.showMinimap} onChange={(showMinimap) => S.ui.set({ showMinimap })} />
+        </div>
       </div>
     </>
   );
